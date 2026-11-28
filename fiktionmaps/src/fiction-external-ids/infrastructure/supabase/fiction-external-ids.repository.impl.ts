@@ -16,7 +16,8 @@ export function createFictionExternalIdsSupabaseAdapter(
         .eq("provider", provider)
         .eq("external_id", externalId)
         .maybeSingle()
-      if (linkErr || !link) return null
+      if (linkErr) throw new Error(linkErr.message)
+      if (!link) return null
 
       const { data: fictionData, error: fictionErr } = await supabase
         .from("fictions")
@@ -24,7 +25,8 @@ export function createFictionExternalIdsSupabaseAdapter(
         .eq("id", link.fiction_id)
         .eq("active", true)
         .maybeSingle()
-      if (fictionErr || !fictionData) return null
+      if (fictionErr) throw new Error(fictionErr.message)
+      if (!fictionData) return null
 
       return mapAssetImagesToFiction(fictionData, [])
     },

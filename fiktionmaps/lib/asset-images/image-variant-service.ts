@@ -1,3 +1,5 @@
+import type { SupabaseClient } from "@supabase/supabase-js"
+import type { Database } from "@/supabase/database.types"
 import { createClient } from "@/lib/supabase/server"
 import { encodeImageVariant } from "./encode-image-variant"
 import {
@@ -31,6 +33,8 @@ export interface UploadImageOptions {
   focus?: ImageFocus
   /** Output codec. Defaults to webp (e.g. profile); fiction/place/contributions use avif. */
   codec?: ImageCodec
+  /** Optional privileged/session client. Defaults to cookie `createClient()`. */
+  supabase?: SupabaseClient<Database>
 }
 
 /**
@@ -49,6 +53,7 @@ export async function uploadEntityImage(options: UploadImageOptions): Promise<
     file,
     replace = true,
     codec = "webp",
+    supabase: supabaseOverride,
   } = options
   const focus = normalizeImageFocus(
     options.focus?.x ?? DEFAULT_IMAGE_FOCUS.x,
@@ -60,7 +65,7 @@ export async function uploadEntityImage(options: UploadImageOptions): Promise<
     return { success: false, error: "File too large (max 10 MB)" }
   }
 
-  const supabase = await createClient()
+  const supabase = supabaseOverride ?? (await createClient())
   const basePath = `${entityType}/${entityId}/${role}`
 
   if (replace) {

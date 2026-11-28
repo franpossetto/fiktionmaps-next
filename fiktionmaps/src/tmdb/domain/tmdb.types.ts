@@ -1,0 +1,31 @@
+/** Search hit from TMDB movie search (list payload). */
+export type TmdbMovieSearchHit = {
+  tmdbId: number
+  title: string
+  originalTitle: string
+  overview: string
+  releaseDate: string | null
+  year: number | null
+  originalLanguage: string | null
+  posterPath: string | null
+  posterUrl: string | null
+  popularity: number
+}
+
+/** Full movie details used to create a fiction. */
+export type TmdbMovieDetails = {
+  tmdbId: number
+  title: string
+  originalTitle: string
+  overview: string
+  releaseDate: string | null
+  year: number | null
+  runtimeMinutes: number | null
+  originalLanguage: string | null
+  genres: string[]
+  imdbId: string | null
+  posterPath: string | null
+  posterUrl: string | null
+  backdropPath: string | null
+  backdropUrl: string | null
+}

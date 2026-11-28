@@ -1,5 +1,6 @@
 export const FICTION_EXTERNAL_ID_PROVIDER = {
   IMDB: "imdb",
+  TMDB: "tmdb",
 } as const
 
 export type FictionExternalIdProvider =

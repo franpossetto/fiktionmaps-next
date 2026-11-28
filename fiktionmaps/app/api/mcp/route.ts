@@ -7,7 +7,8 @@ export const dynamic = "force-dynamic"
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Accept, MCP-Protocol-Version, Mcp-Session-Id",
+  "Access-Control-Allow-Headers":
+    "Content-Type, Accept, Authorization, MCP-Protocol-Version, Mcp-Session-Id",
 }
 
 function withCors(response: Response): Response {
@@ -21,7 +22,7 @@ function withCors(response: Response): Response {
 }
 
 async function handleMcp(req: Request): Promise<Response> {
-  const server = createCatalogMcpServer()
+  const server = createCatalogMcpServer({ request: req })
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
   })

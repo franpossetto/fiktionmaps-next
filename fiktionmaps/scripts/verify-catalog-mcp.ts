@@ -221,18 +221,19 @@ async function testScenesRequireApprovedActiveFiction() {
   assert.equal(listCalls, 1)
 }
 
-async function testRegisteredToolsAreReadOnly() {
+async function testRegisteredToolsIncludeCatalogAndTmdb() {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
-  const server = createCatalogMcpServer()
+  const server = createCatalogMcpServer({
+    request: new Request("http://localhost/api/mcp"),
+  })
   await server.connect(serverTransport)
   const client = new Client({ name: "verify-catalog-mcp", version: "0.0.0" })
   await client.connect(clientTransport)
   const listed = await client.listTools()
   const names = listed.tools.map((tool) => tool.name).sort()
   assert.deepEqual(names, [...CATALOG_TOOL_NAMES].sort())
-  for (const name of names) {
-    assert.equal(/create|update|delete|approve|reject|insert/.test(name), false)
-  }
+  assert.ok(names.includes("preview_tmdb_movies"))
+  assert.ok(names.includes("import_tmdb_movies"))
   await client.close()
   await server.close()
 }
@@ -243,7 +244,7 @@ async function main() {
   await testSearchEmptyQuerySkipsRepos()
   await testInactiveFictionBySlugAndId()
   await testScenesRequireApprovedActiveFiction()
-  await testRegisteredToolsAreReadOnly()
+  await testRegisteredToolsIncludeCatalogAndTmdb()
   console.log("catalog mcp checks passed")
 }
 
