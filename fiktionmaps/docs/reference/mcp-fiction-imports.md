@@ -1,0 +1,117 @@
+# MCP: importación de ficciones desde TMDB
+
+## Flujo y herramientas
+
+Endpoint: `/api/mcp`, transporte Streamable HTTP, runtime Node.js.
+
+- `preview_tmdb_movies({ query, limit? })`: búsqueda pública de hasta 20 películas
+  en TMDB. Devuelve título, año, resumen, portada, `importable`, `validationError`
+  y coincidencia con un vínculo TMDB visible. No escribe datos. `alreadyInCatalog`
+  es orientativo: la comprobación definitiva de IMDb y fichas inactivas sucede
+  durante la importación. Actualmente `importable` valida el año; la importación
+  valida el detalle completo antes de escribir.
+- `import_tmdb_movies({ tmdbIds })`: hasta 20 IDs elegidos del preview y confirmados
+  por el usuario. Requiere `Authorization: Bearer <MCP_ADMIN_TOKEN>`.
+  Devuelve `created`, `skipped` o `error` por película, más conteos de resultados.
+  `success: false` indica que uno o más ítems fallaron; pueden existir otros creados.
+
+El proveedor es **TMDB (The Movie Database)**. Se guarda también el ID IMDb que
+TMDB devuelve, para reconocer ficciones cargadas previamente. Este flujo no llama
+a una API de IMDb.
+
+## Persistencia
+
+`importTmdbMoviesUseCase` valida datos y llama a `FictionImportRepositoryPort`.
+El adaptador Supabase ejecuta `import_tmdb_movie`, definido en la migración
+`081_import_tmdb_movie.sql`; debe estar aplicada para habilitar la importación.
+
+- Una transacción resuelve IDs TMDB/IMDb o crea la ficción y ambos vínculos.
+  Incluye fichas inactivas y no publicadas. IDs que apuntan a distintas ficciones
+  producen un error; no se fusionan ni reemplazan silenciosamente.
+- Una coincidencia IMDb existente recibe el vínculo TMDB si falta. Su estado,
+  actividad y contenido se conservan. No se devuelve URL pública si no está publicada.
+- Locks transaccionales coordinan llamadas simultáneas del importador; las
+  restricciones UNIQUE también protegen frente a conflictos con otros escritores.
+  Si una inserción falla, se revierte la operación completa de esa película.
+- La función solo admite ejecución con `service_role` y verifica que el perfil
+  atribuido sea admin. Publica la nueva ficción explícitamente dentro de la
+  transacción: los triggers de INSERT no reconocen una sesión admin en el cliente
+  de servicio porque no hay `auth.uid()`.
+- Después se registra la contribución usando el flujo existente y se descarga
+  la portada. Fallos en estas etapas devuelven `created` con `warnings` y el ID
+  persistido; no presentan la ficción guardada como si no existiera.
+- Repetir la importación devuelve `skipped` y no duplica contribuciones ni intenta
+  reemplazar portadas. Los warnings requieren completar/revisar esos datos desde
+  el flujo administrativo existente. Una interrupción tras confirmar la transacción
+  también puede dejar esos pasos pendientes; los reintentos preservan la identidad.
+- La invalidación usa `revalidateTag(tag, { expire: 0 })` para `fictions`,
+  `contributions` y `profiles` cuando se crearon fichas, incluso con warnings.
+
+TMDB entrega el texto en `en-US`: `content_language` es `en`; `original_language`
+se obtiene de TMDB y se adapta a los idiomas admitidos por el dominio.
+
+## Variables del servidor
+
+En `.env.local`, además de las variables Supabase existentes:
+
+```dotenv
+TMDB_ACCESS_TOKEN=<API Read Access Token de TMDB>
+MCP_ADMIN_TOKEN=<secreto propio para autorizar escrituras MCP>
+MCP_ADMIN_USER_ID=<UUID de un perfil admin existente>
+NEXT_PUBLIC_SITE_URL=http://localhost:3000
+```
+
+- `TMDB_API_KEY` es alternativa a `TMDB_ACCESS_TOKEN`.
+- `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY` permiten consultar el
+  catálogo público.
+- `SUPABASE_SERVICE_ROLE_KEY` permite al servidor persistir ficciones/IDs,
+  contribuciones y archivos de portada. Se necesita porque el bearer MCP no es una
+  sesión de usuario de Supabase. Es privilegiada: se configura solo en el servidor,
+  no en Inspector, ni con prefijo `NEXT_PUBLIC_`.
+- `MCP_ADMIN_TOKEN` autoriza al cliente MCP; no es la clave Supabase ni el token TMDB.
+- Para preview no hacen falta el token administrativo ni la clave de servicio.
+
+## Prueba local
+
+Desde `fiktionmaps/`:
+
+```sh
+npm run dev
+```
+
+En otra terminal:
+
+```sh
+npx --yes @modelcontextprotocol/inspector
+```
+
+Abrir la URL impresa por Inspector. Elegir **Streamable HTTP**, conectar a
+`http://localhost:3000/api/mcp` y abrir **Tools → List Tools**.
+
+1. Deben aparecer las cinco herramientas del catálogo y las dos de TMDB.
+2. Llamar `preview_tmdb_movies` con `{"query":"Harry Potter","limit":3}`.
+   Esto prueba Inspector → nuestro MCP → API TMDB + lectura del catálogo.
+3. Sin Authorization, llamar `import_tmdb_movies` con `{"tmdbIds":[671]}`:
+   debe devolver un error de autorización sin escrituras.
+4. Con la migración aplicada, configurar el header
+   `Authorization: Bearer <MCP_ADMIN_TOKEN>` e importar un ID elegido del preview.
+   Revisar ficha, portada y warnings. Repetir debe devolver `skipped`.
+
+**Entorno del repositorio:** Next local está conectado a Supabase de producción.
+El paso 4 publica datos reales si se usan esas credenciales. Para verificar
+escrituras aisladas, usar un proyecto Supabase remoto de pruebas. No ejecutar
+`supabase db reset`.
+
+## Verificación automatizada
+
+```sh
+npx --no-install tsc --noEmit --incremental false
+npx --yes --package tsx@4.23.15 tsx scripts/verify-catalog-mcp.ts
+npx --yes --package tsx@4.23.15 tsx scripts/verify-tmdb-import.ts
+```
+
+Los scripts comprueban la lógica de aplicación, errores del proveedor, rechazo
+de llamadas MCP no autorizadas e importación autenticada con invalidación en un
+contexto Route Handler de Next. Los servicios externos están simulados. No
+sustituyen la prueba de la migración y su concurrencia en PostgreSQL ni la
+importación HTTP contra los servicios reales.

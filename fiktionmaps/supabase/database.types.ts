@@ -1617,6 +1617,15 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      import_tmdb_movie: {
+        Args: {
+          p_tmdb_id: string
+          p_imdb_id: string | null
+          p_admin_user_id: string
+          p_data: Json
+        }
+        Returns: Json
+      }
       check_username_available: {
         Args: { p_username: string }
         Returns: boolean

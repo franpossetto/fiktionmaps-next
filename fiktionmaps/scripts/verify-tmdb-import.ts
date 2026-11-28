@@ -1,0 +1,351 @@
+import "next/dist/server/node-environment-baseline"
+import assert from "node:assert/strict"
+import { workAsyncStorage, type WorkStore } from "next/dist/server/app-render/work-async-storage.external"
+import { Client } from "@modelcontextprotocol/sdk/client/index.js"
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js"
+import type { ContributionsRepositoryPort } from "../src/contributions/domain/contribution.repository"
+import {
+  importTmdbMoviesUseCase,
+  type ImportTmdbMoviesDeps,
+} from "../src/fictions/application/import-tmdb-movies.usecase"
+import { previewTmdbMoviesUseCase } from "../src/fictions/application/preview-tmdb-movies.usecase"
+import type { FictionImportRepositoryPort } from "../src/fictions/domain/fiction-import.repository"
+import { createCatalogMcpServer } from "../src/mcp/register-catalog-tools"
+import { resolveMcpAdminAuth } from "../src/mcp/mcp-admin-auth"
+import type { TmdbMovieDetails } from "../src/tmdb/domain/tmdb.types"
+import { TmdbProvider } from "../src/tmdb/infrastructure/tmdb.provider"
+
+const ADMIN_ID = "00000000-0000-4000-8000-000000000001"
+const FICTION_ID = "00000000-0000-4000-8000-000000000002"
+
+function movie(overrides: Partial<TmdbMovieDetails> = {}): TmdbMovieDetails {
+  return {
+    tmdbId: 671,
+    title: "Example",
+    originalTitle: "Example",
+    overview: "A movie description.",
+    releaseDate: "2001-01-01",
+    year: 2001,
+    runtimeMinutes: 90,
+    originalLanguage: "es",
+    genres: ["Drama"],
+    imdbId: "tt0241527",
+    posterPath: "/cover.jpg",
+    posterUrl: "https://image.tmdb.org/t/p/w500/cover.jpg",
+    backdropPath: null,
+    backdropUrl: null,
+    ...overrides,
+  }
+}
+
+type ImportResult = Awaited<ReturnType<FictionImportRepositoryPort["importMovie"]>>
+
+function fixture() {
+  const calls = { imports: 0, contributions: 0, uploads: 0 }
+  const saved = new Map<number, ImportResult["fiction"]>()
+  const deps: ImportTmdbMoviesDeps = {
+    tmdb: { getMovie: async (tmdbId) => movie({ tmdbId }) },
+    fictionImportRepo: {
+      async importMovie({ tmdbId, data }) {
+        calls.imports++
+        const existing = saved.get(tmdbId)
+        if (existing) return { created: false, fiction: existing }
+        assert.equal(data.content_language, "en")
+        assert.equal(data.original_language, "es")
+        const fiction: ImportResult["fiction"] = {
+          id: FICTION_ID,
+          title: data.title,
+          slug: data.slug,
+          year: data.year,
+          active: true,
+          status: "approved",
+        }
+        saved.set(tmdbId, fiction)
+        return { created: true, fiction }
+      },
+    },
+    contributionsRepo: {
+      create: async () => {
+        calls.contributions++
+        return { contributionId: "contribution-1" }
+      },
+      approve: async () => true,
+    } as unknown as ContributionsRepositoryPort,
+    downloadImageFile: async () => new File(["image"], "cover.jpg", { type: "image/jpeg" }),
+    uploadFictionImage: async ({ fictionId }) => {
+      // Identity must be committed before any upload starts.
+      assert.ok([...saved.values()].some((fiction) => fiction.id === fictionId))
+      calls.uploads++
+    },
+  }
+  return { deps, saved, calls }
+}
+
+async function testRetryAfterCoverFailure() {
+  const { deps, saved, calls } = fixture()
+  deps.uploadFictionImage = async () => { throw new Error("Storage unavailable") }
+  const [first] = await importTmdbMoviesUseCase([671, 671], ADMIN_ID, deps)
+  assert.equal(first.status, "created")
+  if (first.status !== "created") throw new Error("Expected created")
+  assert.equal(first.fictionId, FICTION_ID)
+  assert.match(first.warnings[0], /cover failed: Storage unavailable/)
+  const [retry] = await importTmdbMoviesUseCase([671], ADMIN_ID, deps)
+  assert.equal(retry.status, "skipped")
+  assert.equal(saved.size, 1)
+  assert.equal(calls.contributions, 1)
+}
+
+async function testExistingUnpublishedFiction() {
+  const { deps, calls } = fixture()
+  deps.fictionImportRepo.importMovie = async ({ imdbId }) => {
+    assert.equal(imdbId, "tt0241527")
+    return {
+      created: false,
+      fiction: { id: FICTION_ID, title: "Existing", slug: "existing", year: 2001, active: false, status: "rejected" },
+    }
+  }
+  const [result] = await importTmdbMoviesUseCase([671], ADMIN_ID, deps)
+  assert.equal(result.status, "skipped")
+  if (result.status !== "skipped") throw new Error("Expected skipped")
+  assert.equal(result.published, false)
+  assert.equal(result.reason, "existing_unpublished_fiction")
+  assert.equal(calls.contributions, 0)
+  assert.equal(calls.uploads, 0)
+}
+
+async function testPersistenceFailureStopsSideEffects() {
+  const { deps, calls } = fixture()
+  deps.fictionImportRepo.importMovie = async () => { throw new Error("External ID conflict") }
+  const [result] = await importTmdbMoviesUseCase([671], ADMIN_ID, deps)
+  assert.deepEqual(result, { tmdbId: 671, status: "error", error: "External ID conflict" })
+  assert.equal(calls.contributions, 0)
+  assert.equal(calls.uploads, 0)
+}
+
+async function testValidationAndPartialBatch() {
+  const { deps, saved, calls } = fixture()
+  deps.tmdb.getMovie = async (id) => movie({ tmdbId: id, year: id === 1 ? new Date().getFullYear() + 1 : 2001 })
+  const results = await importTmdbMoviesUseCase([1, 2], ADMIN_ID, deps)
+  assert.deepEqual(results.map((result) => result.status), ["error", "created"])
+  assert.equal(calls.imports, 1)
+  assert.equal(saved.size, 1)
+  await assert.rejects(importTmdbMoviesUseCase([1.2], ADMIN_ID, deps), /positive integer/)
+  deps.tmdb.getMovie = async () => movie({ year: null })
+  const [missingYear] = await importTmdbMoviesUseCase([3], ADMIN_ID, deps)
+  assert.equal(missingYear.status, "error")
+  assert.equal(calls.imports, 1)
+}
+
+async function testContributionAndDownloadWarnings() {
+  const { deps } = fixture()
+  deps.contributionsRepo.create = async () => { throw new Error("Contribution unavailable") }
+  deps.downloadImageFile = async () => null
+  const [result] = await importTmdbMoviesUseCase([671], ADMIN_ID, deps)
+  assert.equal(result.status, "created")
+  if (result.status !== "created") throw new Error("Expected created")
+  assert.equal(result.warnings.length, 2)
+  assert.match(result.warnings[0], /contribution failed/)
+  assert.match(result.warnings[1], /cover failed/)
+}
+
+async function testPreviewValidationAndReadFailure() {
+  const deps = {
+    tmdb: { searchMovies: async () => [
+      { ...movie(), popularity: 1 },
+      { ...movie({ tmdbId: 2, year: new Date().getFullYear() + 1 }), popularity: 1 },
+      { ...movie({ tmdbId: 3, year: null }), popularity: 1 },
+    ] },
+    fictionExternalIds: { findActiveFictionByExternalId: async () => null },
+  }
+  const results = await previewTmdbMoviesUseCase("Example", deps)
+  assert.deepEqual(results.map((result) => result.importable), [true, false, false])
+  deps.fictionExternalIds.findActiveFictionByExternalId = async () => { throw new Error("Database unavailable") }
+  await assert.rejects(previewTmdbMoviesUseCase("Example", deps), /Database unavailable/)
+}
+
+async function testProviderErrors() {
+  const originalFetch = globalThis.fetch
+  const token = process.env.TMDB_ACCESS_TOKEN
+  const key = process.env.TMDB_API_KEY
+  try {
+    delete process.env.TMDB_ACCESS_TOKEN
+    delete process.env.TMDB_API_KEY
+    const provider = new TmdbProvider()
+    await assert.rejects(provider.searchMovies("Example"), /not configured/)
+    process.env.TMDB_ACCESS_TOKEN = "test-token"
+    for (const [status, message] of [[401, /credentials/], [429, /rate limit/], [500, /HTTP 500/]] as const) {
+      globalThis.fetch = async () => new Response(null, { status })
+      await assert.rejects(provider.searchMovies("Example"), message)
+      await assert.rejects(provider.getMovie(671), message)
+    }
+    globalThis.fetch = async () => new Response(null, { status: 404 })
+    assert.equal(await provider.getMovie(671), null)
+    await assert.rejects(provider.searchMovies("Example"), /HTTP 404/)
+    globalThis.fetch = async () => { throw new Error("Simulated timeout") }
+    await assert.rejects(provider.searchMovies("Example"), /network error or timeout/)
+    globalThis.fetch = async () => Response.json({ results: [] })
+    assert.deepEqual(await provider.searchMovies("Example"), [])
+    globalThis.fetch = async () => Response.json({})
+    await assert.rejects(provider.searchMovies("Example"), /invalid search response/)
+    await assert.rejects(provider.getMovie(671), /invalid movie details/)
+  } finally {
+    globalThis.fetch = originalFetch
+    if (token === undefined) delete process.env.TMDB_ACCESS_TOKEN
+    else process.env.TMDB_ACCESS_TOKEN = token
+    if (key === undefined) delete process.env.TMDB_API_KEY
+    else process.env.TMDB_API_KEY = key
+  }
+}
+
+async function testMcpAuthorization() {
+  const token = process.env.MCP_ADMIN_TOKEN
+  const userId = process.env.MCP_ADMIN_USER_ID
+  const originalFetch = globalThis.fetch
+  process.env.MCP_ADMIN_TOKEN = "test-token"
+  process.env.MCP_ADMIN_USER_ID = ADMIN_ID
+  let networkCalls = 0
+  globalThis.fetch = async () => { networkCalls++; throw new Error("Unexpected network call") }
+  try {
+    assert.deepEqual(resolveMcpAdminAuth(new Request("http://localhost/api/mcp", {
+      headers: { Authorization: "Bearer test-token" },
+    })), { ok: true, adminUserId: ADMIN_ID })
+    for (const authorization of [undefined, "Bearer wrong-token"]) {
+      const server = createCatalogMcpServer({ request: new Request("http://localhost/api/mcp", {
+        headers: authorization ? { Authorization: authorization } : {},
+      }) })
+      const client = new Client({ name: "verify-tmdb-import", version: "0.0.0" })
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+      try {
+        await server.connect(serverTransport)
+        await client.connect(clientTransport)
+        const result = await client.callTool({ name: "import_tmdb_movies", arguments: { tmdbIds: [671] } })
+        assert.equal(result.isError, true)
+        assert.match(JSON.stringify(result.content), /Unauthorized/)
+      } finally {
+        await client.close()
+        await server.close()
+      }
+    }
+    assert.equal(networkCalls, 0)
+  } finally {
+    globalThis.fetch = originalFetch
+    if (token === undefined) delete process.env.MCP_ADMIN_TOKEN
+    else process.env.MCP_ADMIN_TOKEN = token
+    if (userId === undefined) delete process.env.MCP_ADMIN_USER_ID
+    else process.env.MCP_ADMIN_USER_ID = userId
+  }
+}
+
+async function testAuthenticatedMcpImportAndRouteInvalidation() {
+  const env = {
+    MCP_ADMIN_TOKEN: "test-token",
+    MCP_ADMIN_USER_ID: ADMIN_ID,
+    TMDB_ACCESS_TOKEN: "test-tmdb-token",
+    NEXT_PUBLIC_SUPABASE_URL: "https://supabase.test",
+    SUPABASE_SERVICE_ROLE_KEY: "test-service-key",
+  }
+  const previousEnv = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]))
+  Object.assign(process.env, env)
+  const originalFetch = globalThis.fetch
+  let persisted = false
+  let missingMigration = false
+  let contributionCount = 0
+  const fiction = { id: FICTION_ID, slug: "example", title: "Example", year: 2001, active: true, status: "approved" }
+  globalThis.fetch = async (input, init) => {
+    const request = new Request(input, init)
+    const url = new URL(request.url)
+    if (url.hostname === "api.themoviedb.org" && url.pathname === "/3/movie/671") {
+      return Response.json({ id: 671, title: "Example", overview: "Description", release_date: "2001-01-01", imdb_id: "tt0241527" })
+    }
+    assert.equal(url.hostname, "supabase.test", "Unexpected outbound request")
+    if (url.pathname === "/rest/v1/rpc/import_tmdb_movie") {
+      if (missingMigration) return Response.json({ code: "PGRST202", message: "Function not found" }, { status: 404 })
+      const body = await request.json()
+      assert.equal(body.p_tmdb_id, "671")
+      assert.equal(body.p_imdb_id, "tt0241527")
+      assert.equal(body.p_admin_user_id, ADMIN_ID)
+      const created = !persisted
+      persisted = true
+      return Response.json({ created, fiction })
+    }
+    if (url.pathname === "/rest/v1/contributions") {
+      if (request.method === "POST") {
+        contributionCount++
+        assert.equal(persisted, true)
+        return Response.json({ id: "contribution-1" })
+      }
+      if (request.method === "GET") {
+        return Response.json({
+          id: "contribution-1", status: "pending", type: "create_fiction",
+          entity_type: "fiction", entity_id: FICTION_ID, user_id: ADMIN_ID,
+        })
+      }
+      if (request.method === "PATCH") return new Response(null, { status: 204 })
+    }
+    if (url.pathname === "/rest/v1/fictions" && request.method === "PATCH") {
+      return new Response(null, { status: 204 })
+    }
+    if (url.pathname === "/rest/v1/profiles") {
+      if (request.method === "GET") return Response.json({ fpp_total: 0 })
+      if (request.method === "PATCH") return new Response(null, { status: 204 })
+    }
+    throw new Error(`Unexpected mocked request: ${request.method} ${url.pathname}`)
+  }
+  const server = createCatalogMcpServer({ request: new Request("http://localhost/api/mcp", {
+    headers: { Authorization: "Bearer test-token" },
+  }) })
+  const client = new Client({ name: "verify-tmdb-route", version: "0.0.0" })
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+  const store = { page: "/api/mcp/route", route: "/api/mcp", incrementalCache: {} } as WorkStore
+  try {
+    await workAsyncStorage.run(store, async () => {
+      await server.connect(serverTransport)
+      await client.connect(clientTransport)
+      for (const expectedStatus of ["created", "skipped"]) {
+        const result = await client.callTool({ name: "import_tmdb_movies", arguments: { tmdbIds: [671] } })
+        assert.notEqual(result.isError, true, JSON.stringify(result))
+        const content = result.content as Array<{ text: string }>
+        const payload = JSON.parse(content[0].text)
+        assert.equal(payload.success, true)
+        assert.equal(payload.results[0].status, expectedStatus)
+        assert.equal(payload.results[0].fictionId, FICTION_ID)
+        if (expectedStatus === "created") assert.deepEqual(payload.results[0].warnings, [])
+      }
+      missingMigration = true
+      const result = await client.callTool({ name: "import_tmdb_movies", arguments: { tmdbIds: [671] } })
+      const payload = JSON.parse((result.content as Array<{ text: string }>)[0].text)
+      assert.equal(payload.success, false)
+      assert.equal(payload.failed, 1)
+      assert.match(payload.results[0].error, /081_import_tmdb_movie.sql/)
+    })
+    assert.equal(contributionCount, 1)
+    assert.deepEqual(store.pendingRevalidatedTags, [
+      { tag: "fictions", profile: { expire: 0 } },
+      { tag: "contributions", profile: { expire: 0 } },
+      { tag: "profiles", profile: { expire: 0 } },
+    ])
+  } finally {
+    await client.close()
+    await server.close()
+    globalThis.fetch = originalFetch
+    for (const [key, value] of Object.entries(previousEnv)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  }
+}
+
+async function main() {
+  await testRetryAfterCoverFailure()
+  await testExistingUnpublishedFiction()
+  await testPersistenceFailureStopsSideEffects()
+  await testValidationAndPartialBatch()
+  await testContributionAndDownloadWarnings()
+  await testPreviewValidationAndReadFailure()
+  await testProviderErrors()
+  await testMcpAuthorization()
+  await testAuthenticatedMcpImportAndRouteInvalidation()
+  console.log("TMDB import checks passed (mocked persistence/provider; no database writes)")
+}
+
+main().catch((error) => { console.error(error); process.exitCode = 1 })
