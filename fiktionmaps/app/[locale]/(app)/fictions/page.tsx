@@ -10,6 +10,9 @@ type Props = {
   params: Promise<{ locale: string }>
 }
 
+/** Don't pin this list in the full-route cache. A stale prerender kept new fictions off the catalog. */
+export const dynamic = "force-dynamic"
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale } = await params
   const siteUrl = getSiteUrl()

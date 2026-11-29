@@ -5,15 +5,19 @@ import { createAnonymousClient, createClient } from "@/lib/supabase/server"
 import { uuidSchema } from "@/lib/validation/primitives"
 import { listSuggestedPlacesForWishlistUseCase } from "@/src/places/application/list-suggested-places-for-wishlist.usecase"
 import { createPlacesSupabaseAdapter } from "@/src/places/infrastructure/supabase/place.repository.impl"
+import { getSessionUserId } from "@/lib/auth/auth.service"
+import { listWishlistedPlaceIdsUseCase } from "@/src/place-wishlists/application/list-wishlisted-place-ids.usecase"
 import { togglePlaceWishlistUseCase } from "@/src/place-wishlists/application/toggle-place-wishlist.usecase"
 import { createPlaceWishlistsSupabaseAdapter } from "@/src/place-wishlists/infrastructure/supabase/place-wishlist.repository.impl"
 import type {
   ListSuggestedPlacesForWishlistActionResult,
+  ListWishlistedPlaceIdsActionResult,
   TogglePlaceWishlistActionResult,
 } from "./place-wishlist.actions.types"
 
 export type {
   ListSuggestedPlacesForWishlistActionResult,
+  ListWishlistedPlaceIdsActionResult,
   TogglePlaceWishlistActionResult,
 } from "./place-wishlist.actions.types"
 
@@ -27,6 +31,31 @@ export async function listSuggestedPlacesForWishlistAction(): Promise<ListSugges
     return {
       success: false,
       error: e instanceof Error ? e.message : "Failed to load suggestions",
+    }
+  }
+}
+
+/** Session wishlist flags for a fiction's places. Runs after paint so the page can stay cached. */
+export async function listWishlistedPlaceIdsAction(
+  placeIds: string[],
+): Promise<ListWishlistedPlaceIdsActionResult> {
+  const unique = [...new Set(placeIds.filter((id) => uuidSchema.safeParse(id).success))]
+  if (unique.length === 0) return { success: true, placeIds: [] }
+
+  const userId = await getSessionUserId()
+  if (!userId) return { success: true, placeIds: [] }
+
+  try {
+    const wishlisted = await listWishlistedPlaceIdsUseCase(
+      userId,
+      unique,
+      createPlaceWishlistsSupabaseAdapter(createClient),
+    )
+    return { success: true, placeIds: wishlisted }
+  } catch (e) {
+    return {
+      success: false,
+      error: e instanceof Error ? e.message : "Failed to load wishlist",
     }
   }
 }

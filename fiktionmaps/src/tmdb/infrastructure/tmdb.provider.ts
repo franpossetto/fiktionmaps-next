@@ -14,6 +14,7 @@ type TmdbSearchMovieRow = {
   release_date?: string
   original_language?: string
   poster_path?: string | null
+  backdrop_path?: string | null
   popularity?: number
 }
 
@@ -29,6 +30,26 @@ type TmdbMovieDetailsRow = {
   poster_path?: string | null
   backdrop_path?: string | null
   genres?: Array<{ id?: number; name?: string }>
+  credits?: {
+    crew?: Array<{ name?: string | null; job?: string | null }> | null
+  } | null
+}
+
+function directorsFromCrew(
+  crew: Array<{ name?: string | null; job?: string | null }> | null | undefined,
+): string[] {
+  const seen = new Set<string>()
+  const names: string[] = []
+  for (const member of crew ?? []) {
+    if (member.job?.trim() !== "Director") continue
+    const name = member.name?.trim() ?? ""
+    if (!name) continue
+    const key = name.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    names.push(name)
+  }
+  return names
 }
 
 function yearFromReleaseDate(releaseDate: string | null | undefined): number | null {
@@ -110,6 +131,8 @@ function mapSearchHit(row: TmdbSearchMovieRow): TmdbMovieSearchHit | null {
     originalLanguage: row.original_language?.trim() || null,
     posterPath: row.poster_path ?? null,
     posterUrl: imageUrl("w500", row.poster_path),
+    backdropPath: row.backdrop_path ?? null,
+    backdropUrl: imageUrl("w780", row.backdrop_path),
     popularity: typeof row.popularity === "number" ? row.popularity : 0,
   }
 }
@@ -138,6 +161,7 @@ function mapDetails(row: TmdbMovieDetailsRow): TmdbMovieDetails | null {
     posterUrl: imageUrl("w500", row.poster_path),
     backdropPath: row.backdrop_path ?? null,
     backdropUrl: imageUrl("w780", row.backdrop_path),
+    directors: directorsFromCrew(row.credits?.crew),
   }
 }
 
@@ -169,6 +193,7 @@ export class TmdbProvider implements TmdbPort {
     if (!Number.isFinite(tmdbId) || tmdbId <= 0) return null
     const data = await tmdbGet<TmdbMovieDetailsRow>(`/movie/${Math.floor(tmdbId)}`, {
       language: "en-US",
+      append_to_response: "credits",
     })
     if (!data) return null
     const movie = mapDetails(data)

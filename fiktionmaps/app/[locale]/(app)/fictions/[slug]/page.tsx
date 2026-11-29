@@ -11,8 +11,8 @@ import { getFictionLikeCountsCached } from "@/src/fiction-likes/infrastructure/n
 import { getFictionPlacesCached } from "@/src/places/infrastructure/next/place.queries"
 import { getCompositeGroupsForFictionPlacesCached } from "@/src/place-relationships/infrastructure/next/place-relationship.queries"
 import { getAllCitiesCached } from "@/src/cities/infrastructure/next/city.queries"
-import { getCurrentUserHasLikedFiction } from "@/src/users/infrastructure/next/user.queries"
 import { getSiteUrl } from "@/lib/site"
+import { FictionWishlistProvider } from "@/components/places/place-wishlist-toggle"
 import { FictionDetail } from "@/components/fictions/fiction-detail"
 import {
   FictionDetailRecommendations,
@@ -30,7 +30,6 @@ import { FictionDetailRightRail } from "@/components/fictions/fiction-detail-rig
 import { FictionSlugDetailShell } from "@/components/fictions/fiction-slug-detail-shell"
 import { getFictionSidebarSummaryText } from "@/lib/fictions/get-fiction-sidebar-summary-text"
 import { orderCitiesForFictionDetail } from "@/lib/fictions/order-cities-for-fiction-detail"
-import { listWishlistedPlaceIdsForSession } from "@/src/place-wishlists/infrastructure/next/place-wishlist.queries"
 
 type Props = {
   params: Promise<{ locale: string; slug: string }>
@@ -169,9 +168,7 @@ export default async function FictionSlugPage({ params }: Props) {
     fictionInterestIds,
     interestCatalog,
     sidebarSummary,
-    initialLiked,
     compositeGroups,
-    wishlistedPlaceIds,
   ] = await Promise.all([
     placesPromise,
     getAllCitiesCached(),
@@ -179,14 +176,12 @@ export default async function FictionSlugPage({ params }: Props) {
     getFictionInterestsCached(fiction.id),
     getInterestCatalogCached(locale),
     getFictionSidebarSummaryText(fiction, locale),
-    getCurrentUserHasLikedFiction(fiction.id),
     placesPromise.then((places) =>
       getCompositeGroupsForFictionPlacesCached(
         fiction.id,
         places.map((p) => p.id),
       ),
     ),
-    placesPromise.then((places) => listWishlistedPlaceIdsForSession(places.map((p) => p.id))),
   ])
 
   const labelByInterestId = new Map(interestCatalog.map((i) => [i.id, i.label]))
@@ -213,10 +208,11 @@ export default async function FictionSlugPage({ params }: Props) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(creativeWorkSchema) }}
       />
-      <FictionSlugDetailShell
-        fiction={fiction}
-        summaryText={sidebarSummary}
-        rightAside={
+      <FictionWishlistProvider placeIds={initialPlaces.map((place) => place.id)}>
+        <FictionSlugDetailShell
+          fiction={fiction}
+          summaryText={sidebarSummary}
+          rightAside={
           <FictionDetailRightRail
             fictionInterestTags={fictionInterestTags}
             initialCities={fictionCitiesOrdered}
@@ -231,15 +227,14 @@ export default async function FictionSlugPage({ params }: Props) {
             }
           />
         }
-      >
-        <FictionDetail
+        >
+          <FictionDetail
           fiction={fiction}
           initialPlaces={initialPlaces}
           initialCities={fictionCitiesOrdered}
           compositeGroups={compositeGroups}
           initialLikeCount={initialLikeCount}
-          initialLiked={initialLiked}
-          wishlistedPlaceIds={wishlistedPlaceIds}
+          initialLiked={false}
           fictionInterestTags={fictionInterestTags}
           storySlot={
             <Suspense fallback={<FictionDetailStoryFallback />}>
@@ -267,8 +262,9 @@ export default async function FictionSlugPage({ params }: Props) {
               />
             </Suspense>
           }
-        />
-      </FictionSlugDetailShell>
+          />
+        </FictionSlugDetailShell>
+      </FictionWishlistProvider>
     </>
   )
 }

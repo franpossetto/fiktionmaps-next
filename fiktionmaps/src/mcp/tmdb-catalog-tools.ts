@@ -2,13 +2,15 @@ import { z } from "zod"
 import { revalidateTag } from "next/cache"
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { createAnonymousClient } from "@/lib/supabase/server"
-import { THUMB_UPLOAD_VARIANTS } from "@/lib/asset-images/variant-sizes"
+import { BANNER_UPLOAD_VARIANTS, THUMB_UPLOAD_VARIANTS } from "@/lib/asset-images/variant-sizes"
 import { uploadEntityImage } from "@/lib/asset-images/image-variant-service"
 import { createContributionsSupabaseAdapter } from "@/src/contributions/infrastructure/supabase/contribution.repository.impl"
 import { createFictionExternalIdsSupabaseAdapter } from "@/src/fiction-external-ids/infrastructure/supabase/fiction-external-ids.repository.impl"
 import { createFictionImportSupabaseAdapter } from "@/src/fictions/infrastructure/supabase/fiction-import.repository.impl"
+import { createFictionsSupabaseAdapter } from "@/src/fictions/infrastructure/supabase/fiction.repository.impl"
 import { previewTmdbMoviesUseCase } from "@/src/fictions/application/preview-tmdb-movies.usecase"
 import { importTmdbMoviesUseCase } from "@/src/fictions/application/import-tmdb-movies.usecase"
+import { createPersonsSupabaseAdapter } from "@/src/persons/infrastructure/supabase/person.repository.impl"
 import { getTmdbProvider } from "@/src/tmdb/infrastructure/get-tmdb-provider"
 import { downloadRemoteImageFile } from "@/src/mcp/download-remote-image"
 import { briefText, catalogToolResult } from "@/src/mcp/catalog-tool-result"
@@ -31,7 +33,7 @@ export function registerTmdbCatalogTools(
     {
       title: "Preview TMDB movies",
       description:
-        "Search TMDB for movies to import. Returns title, year, overview, poster and import eligibility. alreadyInCatalog checks visible TMDB links only; import also checks IMDb and inactive fictions. Does not create anything. After the user confirms, call import_tmdb_movies with the chosen tmdbIds.",
+        "Search TMDB for movies to import. Returns title, year, overview, poster, backdropUrl and import eligibility. alreadyInCatalog checks visible TMDB links only; import also checks IMDb and inactive fictions. Does not create anything. After the user confirms, call import_tmdb_movies with the chosen tmdbIds.",
       annotations: { readOnlyHint: true },
       inputSchema: {
         query: z
@@ -67,6 +69,7 @@ export function registerTmdbCatalogTools(
           year: c.year,
           overview: briefText(c.overview),
           posterUrl: c.posterUrl,
+          backdropUrl: c.backdropUrl,
           alreadyInCatalog: c.alreadyInCatalog,
           importable: c.importable,
           validationError: c.validationError,
@@ -81,7 +84,7 @@ export function registerTmdbCatalogTools(
     {
       title: "Import TMDB movies",
       description:
-        "Create published fictions from confirmed TMDB movie ids. Requires an authorized administrator connection. Resolves TMDB/IMDb duplicates including inactive fictions without reactivating them. Cover/contribution failures return created with warnings; retrying skips the saved fiction. Call preview_tmdb_movies first and only pass tmdbIds the user confirmed.",
+        "Create published fictions from confirmed TMDB movie ids. Requires an authorized administrator connection. Resolves TMDB/IMDb duplicates including inactive fictions without reactivating them. Saves the poster as cover and the backdrop as banner, and links each TMDB director as a person. Cover, banner, director, or contribution failures return created with warnings; retrying skips the saved fiction. Call preview_tmdb_movies first and only pass tmdbIds the user confirmed.",
       annotations: { readOnlyHint: false, destructiveHint: false },
       inputSchema: {
         tmdbIds: z
@@ -95,18 +98,22 @@ export function registerTmdbCatalogTools(
       const getSession = async () => ctx.supabase
       const fictionImportRepo = createFictionImportSupabaseAdapter(getSession)
       const contributionsRepo = createContributionsSupabaseAdapter(getSession)
+      const personsRepo = createPersonsSupabaseAdapter(getSession)
+      const fictionsRepo = createFictionsSupabaseAdapter(getSession)
 
       const results = await importTmdbMoviesUseCase(tmdbIds, ctx.userId, {
         tmdb: getTmdbProvider(),
         fictionImportRepo,
         contributionsRepo,
+        personsRepo,
+        fictionsRepo,
         downloadImageFile: downloadRemoteImageFile,
         uploadFictionImage: async (input) => {
           const uploaded = await uploadEntityImage({
             entityType: "fiction",
             entityId: input.fictionId,
             role: input.role,
-            variants: THUMB_UPLOAD_VARIANTS,
+            variants: input.role === "cover" ? THUMB_UPLOAD_VARIANTS : BANNER_UPLOAD_VARIANTS,
             file: input.file,
             replace: true,
             focus: input.focus,
@@ -124,6 +131,7 @@ export function registerTmdbCatalogTools(
         revalidateTag("fictions", { expire: 0 })
         revalidateTag("contributions", { expire: 0 })
         revalidateTag("profiles", { expire: 0 })
+        revalidateTag("persons", { expire: 0 })
       }
 
       const failed = results.filter((r) => r.status === "error").length

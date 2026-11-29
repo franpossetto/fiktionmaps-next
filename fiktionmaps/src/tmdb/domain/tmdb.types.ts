@@ -9,6 +9,8 @@ export type TmdbMovieSearchHit = {
   originalLanguage: string | null
   posterPath: string | null
   posterUrl: string | null
+  backdropPath: string | null
+  backdropUrl: string | null
   popularity: number
 }
 
@@ -28,4 +30,6 @@ export type TmdbMovieDetails = {
   posterUrl: string | null
   backdropPath: string | null
   backdropUrl: string | null
+  /** Crew with job Director, in credit order, one entry per name. */
+  directors: string[]
 }

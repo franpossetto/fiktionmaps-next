@@ -810,6 +810,8 @@
     "placeDetailGoToMap": "Go to map",
     "placeWishlistWantToVisit": "Want to visit",
     "placeWishlistOnMyList": "On my list",
+    "placeWishlistLoading": "Loading your list",
+    "placeWishlistLoadError": "Couldn't load your list. Retry",
     "placeDetailOpenInGoogleMaps": "Open in Google Maps",
     "placeDetailRelatedShared": "You can also see this place in",
     "placeDetailRelatedComposite": "{count, plural, one {Another part of this place:} other {Other parts of this place:}}",
