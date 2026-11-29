@@ -7,16 +7,14 @@ import { fictionsRepoPublic } from "@/src/shared/infrastructure/supabase/anon-re
 import { scenesRepoPublic } from "@/src/scenes/infrastructure/supabase/scene.repository.impl"
 import { briefText, catalogToolResult } from "@/src/mcp/catalog-tool-result"
 import { sceneCatalogUrl } from "@/src/mcp/catalog-urls"
-import { LIST_SCENES_TOOL, toolSecurityMeta } from "@/src/mcp/oauth/tool-policy"
 
-export { LIST_SCENES_TOOL }
+const LIST_SCENES_TOOL = "list_scenes"
 
 export function registerSceneCatalogTools(server: McpServer): void {
   server.registerTool(
     LIST_SCENES_TOOL,
     {
       title: "List published scenes",
-      _meta: toolSecurityMeta(LIST_SCENES_TOOL),
       annotations: { readOnlyHint: true },
       description:
         "List approved, active scenes for a published fiction (by slug) or for one place (by place id). Scenes whose fiction is inactive or not approved are omitted. Provide fictionSlug or placeId.",

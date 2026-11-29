@@ -18,7 +18,6 @@ export interface FictionImportRepositoryPort {
   importMovie(input: {
     tmdbId: number
     imdbId: string | null
-    adminUserId: string
     data: CreateFictionData
   }): Promise<z.infer<typeof fictionImportResultSchema>>
 }

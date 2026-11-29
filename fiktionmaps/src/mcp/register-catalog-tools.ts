@@ -1,18 +1,28 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
-import type { McpOAuthAuthorization } from "@/src/mcp-auth/domain/mcp-authorization"
+import type { SupabaseClient } from "@supabase/supabase-js"
+import type { Database } from "@/supabase/database.types"
 import { registerFictionCatalogTools } from "@/src/mcp/fiction-catalog-tools"
 import { registerPlaceCatalogTools } from "@/src/mcp/place-catalog-tools"
 import { registerSceneCatalogTools } from "@/src/mcp/scene-catalog-tools"
 import { registerTmdbCatalogTools } from "@/src/mcp/tmdb-catalog-tools"
 
-export { CATALOG_TOOL_NAMES } from "@/src/mcp/oauth/tool-policy"
+export const CATALOG_TOOL_NAMES = [
+  "search_catalog",
+  "get_fiction",
+  "list_fiction_places",
+  "get_place",
+  "list_scenes",
+  "preview_tmdb_movies",
+  "import_tmdb_movies",
+] as const
 
-export type CreateCatalogMcpServerOptions = {
-  request: Request
-  authorizeOAuth?: () => Promise<McpOAuthAuthorization>
+/** The signed-in Supabase session. Tools that write use this client, so RLS applies. */
+export type CatalogMcpContext = {
+  supabase: SupabaseClient<Database>
+  userId: string
 }
 
-export function createCatalogMcpServer(options: CreateCatalogMcpServerOptions): McpServer {
+export function createCatalogMcpServer(ctx: CatalogMcpContext): McpServer {
   const server = new McpServer({
     name: "fiktionmaps",
     version: "0.1.0",
@@ -20,6 +30,6 @@ export function createCatalogMcpServer(options: CreateCatalogMcpServerOptions): 
   registerFictionCatalogTools(server)
   registerPlaceCatalogTools(server)
   registerSceneCatalogTools(server)
-  registerTmdbCatalogTools(server, options)
+  registerTmdbCatalogTools(server, ctx)
   return server
 }

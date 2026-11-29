@@ -10,8 +10,8 @@ import {
 } from "../src/fictions/application/import-tmdb-movies.usecase"
 import { previewTmdbMoviesUseCase } from "../src/fictions/application/preview-tmdb-movies.usecase"
 import type { FictionImportRepositoryPort } from "../src/fictions/domain/fiction-import.repository"
+import { createClient } from "@supabase/supabase-js"
 import { createCatalogMcpServer } from "../src/mcp/register-catalog-tools"
-import { resolveMcpAdminAuth } from "../src/mcp/mcp-admin-auth"
 import type { TmdbMovieDetails } from "../src/tmdb/domain/tmdb.types"
 import { TmdbProvider } from "../src/tmdb/infrastructure/tmdb.provider"
 
@@ -197,52 +197,11 @@ async function testProviderErrors() {
   }
 }
 
-async function testMcpAuthorization() {
-  const token = process.env.MCP_ADMIN_TOKEN
-  const userId = process.env.MCP_ADMIN_USER_ID
-  const originalFetch = globalThis.fetch
-  process.env.MCP_ADMIN_TOKEN = "test-token"
-  process.env.MCP_ADMIN_USER_ID = ADMIN_ID
-  let networkCalls = 0
-  globalThis.fetch = async () => { networkCalls++; throw new Error("Unexpected network call") }
-  try {
-    assert.deepEqual(resolveMcpAdminAuth(new Request("http://localhost/api/mcp", {
-      headers: { Authorization: "Bearer test-token" },
-    })), { ok: true, adminUserId: ADMIN_ID })
-    for (const authorization of [undefined, "Bearer wrong-token"]) {
-      const server = createCatalogMcpServer({ request: new Request("http://localhost/api/mcp", {
-        headers: authorization ? { Authorization: authorization } : {},
-      }) })
-      const client = new Client({ name: "verify-tmdb-import", version: "0.0.0" })
-      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
-      try {
-        await server.connect(serverTransport)
-        await client.connect(clientTransport)
-        const result = await client.callTool({ name: "import_tmdb_movies", arguments: { tmdbIds: [671] } })
-        assert.equal(result.isError, true)
-        assert.match(JSON.stringify(result.content), /Unauthorized/)
-      } finally {
-        await client.close()
-        await server.close()
-      }
-    }
-    assert.equal(networkCalls, 0)
-  } finally {
-    globalThis.fetch = originalFetch
-    if (token === undefined) delete process.env.MCP_ADMIN_TOKEN
-    else process.env.MCP_ADMIN_TOKEN = token
-    if (userId === undefined) delete process.env.MCP_ADMIN_USER_ID
-    else process.env.MCP_ADMIN_USER_ID = userId
-  }
-}
-
 async function testAuthenticatedMcpImportAndRouteInvalidation() {
   const env = {
-    MCP_ADMIN_TOKEN: "test-token",
-    MCP_ADMIN_USER_ID: ADMIN_ID,
     TMDB_ACCESS_TOKEN: "test-tmdb-token",
     NEXT_PUBLIC_SUPABASE_URL: "https://supabase.test",
-    SUPABASE_SERVICE_ROLE_KEY: "test-service-key",
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-anon-key",
   }
   const previousEnv = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]))
   Object.assign(process.env, env)
@@ -263,7 +222,7 @@ async function testAuthenticatedMcpImportAndRouteInvalidation() {
       const body = await request.json()
       assert.equal(body.p_tmdb_id, "671")
       assert.equal(body.p_imdb_id, "tt0241527")
-      assert.equal(body.p_admin_user_id, ADMIN_ID)
+      assert.equal("p_admin_user_id" in body, false)
       const created = !persisted
       persisted = true
       return Response.json({ created, fiction })
@@ -291,9 +250,10 @@ async function testAuthenticatedMcpImportAndRouteInvalidation() {
     }
     throw new Error(`Unexpected mocked request: ${request.method} ${url.pathname}`)
   }
-  const server = createCatalogMcpServer({ request: new Request("http://localhost/api/mcp", {
-    headers: { Authorization: "Bearer test-token" },
-  }) })
+  const server = createCatalogMcpServer({
+    supabase: createClient("https://supabase.test", "test-anon-key", { auth: { persistSession: false, autoRefreshToken: false } }),
+    userId: ADMIN_ID,
+  })
   const client = new Client({ name: "verify-tmdb-route", version: "0.0.0" })
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   const store = { page: "/api/mcp/route", route: "/api/mcp", incrementalCache: {} } as WorkStore
@@ -316,7 +276,7 @@ async function testAuthenticatedMcpImportAndRouteInvalidation() {
       const payload = JSON.parse((result.content as Array<{ text: string }>)[0].text)
       assert.equal(payload.success, false)
       assert.equal(payload.failed, 1)
-      assert.match(payload.results[0].error, /081_import_tmdb_movie.sql/)
+      assert.match(payload.results[0].error, /082_import_tmdb_movie_as_user.sql/)
     })
     assert.equal(contributionCount, 1)
     assert.deepEqual(store.pendingRevalidatedTags, [
@@ -343,7 +303,6 @@ async function main() {
   await testContributionAndDownloadWarnings()
   await testPreviewValidationAndReadFailure()
   await testProviderErrors()
-  await testMcpAuthorization()
   await testAuthenticatedMcpImportAndRouteInvalidation()
   console.log("TMDB import checks passed (mocked persistence/provider; no database writes)")
 }

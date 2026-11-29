@@ -56,7 +56,7 @@ function mapLanguage(code: string | null): FictionLanguageCode {
   return "en"
 }
 
-function toCreateData(movie: TmdbMovieDetails, adminUserId: string): CreateFictionData {
+function toCreateData(movie: TmdbMovieDetails, userId: string): CreateFictionData {
   if (movie.year == null) throw new Error("Movie is missing a release year")
   const slugBase = generateSlug(movie.title) || `movie-${movie.tmdbId}`
   const genre = movie.genres.slice(0, 3).join(", ").trim() || "Other"
@@ -73,7 +73,7 @@ function toCreateData(movie: TmdbMovieDetails, adminUserId: string): CreateFicti
     slug: slugBase,
     author: null,
     status: "approved",
-    created_by: adminUserId,
+    created_by: userId,
     original_language: mapLanguage(movie.originalLanguage),
     content_language: "en",
   })
@@ -82,7 +82,7 @@ function toCreateData(movie: TmdbMovieDetails, adminUserId: string): CreateFicti
 /** Persist identity before optional media; failures after persistence are warnings, not retries of INSERT. */
 export async function importTmdbMoviesUseCase(
   tmdbIds: number[],
-  adminUserId: string,
+  userId: string,
   deps: ImportTmdbMoviesDeps,
 ): Promise<ImportTmdbMovieResultItem[]> {
   if (tmdbIds.length === 0 || tmdbIds.length > 20 || tmdbIds.some((id) => !Number.isSafeInteger(id) || id <= 0)) {
@@ -103,8 +103,7 @@ export async function importTmdbMoviesUseCase(
       const imported = await deps.fictionImportRepo.importMovie({
         tmdbId,
         imdbId: movie.imdbId,
-        adminUserId,
-        data: toCreateData(movie, adminUserId),
+        data: toCreateData(movie, userId),
       })
       const { fiction } = imported
       if (!imported.created) {
@@ -124,7 +123,7 @@ export async function importTmdbMoviesUseCase(
       const warnings: string[] = []
       try {
         const contribution = await createContributionUseCase({
-          userId: adminUserId,
+          userId,
           type: "create_fiction",
           entityType: "fiction",
           entityId: fiction.id,

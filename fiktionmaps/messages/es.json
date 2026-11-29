@@ -3,15 +3,15 @@
     "title": "Conectar con FiktionMaps",
     "account": "Cuenta de FiktionMaps: {email}",
     "client": "Aplicación",
-    "destination": "Destino de retorno",
-    "scopes": "Permisos de identidad solicitados",
-    "permission": "Esta conexión puede importar películas de TMDB y publicarlas en FiktionMaps en tu nombre mientras seas administrador. No concede permisos para otras operaciones administrativas.",
-    "publicReads": "Las búsquedas del catálogo no necesitan conexión. Podés revocar esta conexión en cualquier momento.",
-    "approve": "Permitir importaciones",
+    "destination": "Vuelve a",
+    "scopes": "Acceso pedido",
+    "permission": "Esta app va a usar tu cuenta de FiktionMaps para leer el catálogo e importar películas.",
+    "approve": "Permitir",
     "deny": "Denegar",
-    "disabled": "Las conexiones OAuth todavía no están habilitadas. Las búsquedas públicas siguen disponibles.",
-    "forbidden": "Solo los administradores de FiktionMaps pueden autorizar importaciones. Podés buscar en el catálogo público sin conectar tu cuenta.",
-    "invalid": "Esta solicitud no está disponible, venció o no está permitida. Iniciá una nueva conexión desde tu asistente."
+    "invalid": "Esta solicitud no está disponible o venció. Iniciá una nueva conexión desde tu asistente.",
+    "backTitle": "Volvé a la app",
+    "backBody": "Abrí este link en el mismo navegador donde empezaste la conexión.",
+    "backLink": "Continuar"
   },
   "Common": {
     "loading": "Cargando...",

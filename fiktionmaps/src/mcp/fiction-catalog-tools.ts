@@ -5,16 +5,14 @@ import { getPublicFictionBySlugUseCase } from "@/src/fictions/application/get-pu
 import { fictionsRepoPublic, placesRepoPublic } from "@/src/shared/infrastructure/supabase/anon-repos"
 import { briefText, catalogToolResult } from "@/src/mcp/catalog-tool-result"
 import { fictionCatalogUrl } from "@/src/mcp/catalog-urls"
-import { GET_FICTION_TOOL, toolSecurityMeta } from "@/src/mcp/oauth/tool-policy"
 
-export { GET_FICTION_TOOL }
+const GET_FICTION_TOOL = "get_fiction"
 
 export function registerFictionCatalogTools(server: McpServer): void {
   server.registerTool(
     GET_FICTION_TOOL,
     {
       title: "Get published fiction",
-      _meta: toolSecurityMeta(GET_FICTION_TOOL),
       annotations: { readOnlyHint: true },
       description:
         "Get one published FiktionMaps fiction by its URL slug. Returns nothing when the fiction is missing, inactive, or not approved. Includes how many visible places it has and the public page URL.",
