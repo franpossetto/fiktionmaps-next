@@ -79,6 +79,7 @@ export function registerPlaceCatalogTools(server: McpServer): void {
     {
       title: "Search the published catalog",
       _meta: toolSecurityMeta(SEARCH_CATALOG_TOOL),
+      annotations: { readOnlyHint: true },
       description:
         "Search published FiktionMaps fictions and visible places by place name, fiction title, or city name. A city match returns the published fictions and visible places in that city, never the city by itself. At most 20 results, ranked place name, then fiction title, then city.",
       inputSchema: {
@@ -103,6 +104,7 @@ export function registerPlaceCatalogTools(server: McpServer): void {
     {
       title: "List visible places for a fiction",
       _meta: toolSecurityMeta(LIST_FICTION_PLACES_TOOL),
+      annotations: { readOnlyHint: true },
       description:
         "List approved, active places for one published fiction. Returns nothing when the fiction is missing, inactive, or not approved.",
       inputSchema: {
@@ -126,6 +128,7 @@ export function registerPlaceCatalogTools(server: McpServer): void {
     {
       title: "Get a visible place",
       _meta: toolSecurityMeta(GET_PLACE_TOOL),
+      annotations: { readOnlyHint: true },
       description:
         "Get one approved, active place on a published fiction. Identify the place by its slug or id. Returns nothing when the fiction or the place is not publicly visible.",
       inputSchema: {

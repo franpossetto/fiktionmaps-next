@@ -15,6 +15,7 @@ export function registerFictionCatalogTools(server: McpServer): void {
     {
       title: "Get published fiction",
       _meta: toolSecurityMeta(GET_FICTION_TOOL),
+      annotations: { readOnlyHint: true },
       description:
         "Get one published FiktionMaps fiction by its URL slug. Returns nothing when the fiction is missing, inactive, or not approved. Includes how many visible places it has and the public page URL.",
       inputSchema: {

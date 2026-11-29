@@ -17,6 +17,7 @@ export function registerSceneCatalogTools(server: McpServer): void {
     {
       title: "List published scenes",
       _meta: toolSecurityMeta(LIST_SCENES_TOOL),
+      annotations: { readOnlyHint: true },
       description:
         "List approved, active scenes for a published fiction (by slug) or for one place (by place id). Scenes whose fiction is inactive or not approved are omitted. Provide fictionSlug or placeId.",
       inputSchema: {
