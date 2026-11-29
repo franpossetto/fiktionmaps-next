@@ -1,15 +1,17 @@
 import { z } from "zod"
+import { mcpAuthMode } from "./oauth/config"
 
 /**
  * MCP write tools: shared bearer token + admin profile id.
  * Set MCP_ADMIN_TOKEN and MCP_ADMIN_USER_ID in the server env.
- * ChatGPT/Claude connector: Authorization = Bearer <MCP_ADMIN_TOKEN>
+ * Compatibility for existing clients configured with a fixed Authorization header.
  */
 export type McpAdminAuth =
   | { ok: true; adminUserId: string }
   | { ok: false; error: string }
 
 export function resolveMcpAdminAuth(req: Request): McpAdminAuth {
+  if (mcpAuthMode() !== "legacy") return { ok: false, error: "Legacy MCP authorization is disabled" }
   const expected = process.env.MCP_ADMIN_TOKEN?.trim()
   const adminUserId = process.env.MCP_ADMIN_USER_ID?.trim()
   if (!expected || !adminUserId) {

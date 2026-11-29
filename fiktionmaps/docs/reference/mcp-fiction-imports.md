@@ -11,7 +11,8 @@ Endpoint: `/api/mcp`, transporte Streamable HTTP, runtime Node.js.
   durante la importación. Actualmente `importable` valida el año; la importación
   valida el detalle completo antes de escribir.
 - `import_tmdb_movies({ tmdbIds })`: hasta 20 IDs elegidos del preview y confirmados
-  por el usuario. Requiere `Authorization: Bearer <MCP_ADMIN_TOKEN>`.
+  por el usuario. En modo `legacy` requiere `Authorization: Bearer <MCP_ADMIN_TOKEN>`.
+  OAuth es el flujo previsto para conectar ChatGPT, Claude, Grok y Grok Bot.
   Devuelve `created`, `skipped` o `error` por película, más conteos de resultados.
   `success: false` indica que uno o más ítems fallaron; pueden existir otros creados.
 
@@ -52,7 +53,7 @@ se obtiene de TMDB y se adapta a los idiomas admitidos por el dominio.
 
 ## Variables del servidor
 
-En `.env.local`, además de las variables Supabase existentes:
+Para el modo anterior de token fijo, además de las variables Supabase existentes:
 
 ```dotenv
 TMDB_ACCESS_TOKEN=<API Read Access Token de TMDB>
@@ -93,7 +94,7 @@ Abrir la URL impresa por Inspector. Elegir **Streamable HTTP**, conectar a
    Esto prueba Inspector → nuestro MCP → API TMDB + lectura del catálogo.
 3. Sin Authorization, llamar `import_tmdb_movies` con `{"tmdbIds":[671]}`:
    debe devolver un error de autorización sin escrituras.
-4. Con la migración aplicada, configurar el header
+4. En modo `legacy`, con la migración aplicada, configurar el header
    `Authorization: Bearer <MCP_ADMIN_TOKEN>` e importar un ID elegido del preview.
    Revisar ficha, portada y warnings. Repetir debe devolver `skipped`.
 

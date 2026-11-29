@@ -1,4 +1,18 @@
 {
+  "McpOAuth": {
+    "title": "Connect to FiktionMaps",
+    "account": "FiktionMaps account: {email}",
+    "client": "Application",
+    "destination": "Return destination",
+    "scopes": "Requested identity scopes",
+    "permission": "This connection can import TMDB movies and publish them in FiktionMaps on your behalf while you are an administrator. It does not grant permission for other administrative operations.",
+    "publicReads": "Catalog searches do not need a connection. You can revoke this connection at any time.",
+    "approve": "Allow imports",
+    "deny": "Deny",
+    "disabled": "OAuth connections are not enabled yet. Public catalog searches remain available.",
+    "forbidden": "Only FiktionMaps administrators can authorize movie imports. You can still search the public catalog without connecting.",
+    "invalid": "This authorization request is unavailable, expired or not permitted. Start a new connection from your assistant."
+  },
   "Common": {
     "loading": "Loading...",
     "language": "Language",
