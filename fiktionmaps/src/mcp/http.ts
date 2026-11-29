@@ -37,14 +37,18 @@ export async function handleMcp(req: Request): Promise<Response> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   if (!url) return Response.json({ error: "OAuth is not configured" }, { status: 503 })
   try {
+    const resource = `${getSiteUrl()}/api/mcp`
+    const issuer = fromSupabaseUrl(url)
     const handle = pipeline(
       [
         withOAuthProtectedResource({
-          resourceServer: `${getSiteUrl()}/api/mcp`,
-          authorizationServer: fromSupabaseUrl(url),
+          resourceServer: resource,
+          authorizationServer: issuer,
         }),
         withSupabase({
           auth: "user",
+          audience: resource,
+          issuer,
           env: supabaseEnv(),
           cors: MCP_CORS,
         }),

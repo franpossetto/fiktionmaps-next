@@ -78,7 +78,9 @@ NEXT_PUBLIC_SITE_URL=http://localhost:3000
 - `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY` permiten consultar el
   catálogo público.
 - La importación usa el JWT del asistente, no `SUPABASE_SERVICE_ROLE_KEY`.
-- Para preview alcanzan el token de TMDB y las claves públicas de Supabase.
+- El preview también pasa por `/api/mcp`, así que exige el mismo OAuth: servidor
+  habilitado, `NEXT_PUBLIC_SITE_URL` y el JWT del usuario conectado, además del
+  token de TMDB y las claves públicas de Supabase.
 
 ## Prueba local
 
@@ -94,17 +96,18 @@ En otra terminal:
 npx --yes @modelcontextprotocol/inspector
 ```
 
-Abrir la URL impresa por Inspector. Elegir **Streamable HTTP**, conectar a
-`http://localhost:3000/api/mcp` y abrir **Tools → List Tools**.
+Abrir la URL impresa por Inspector. Elegir **Streamable HTTP** y conectar a
+`http://localhost:3000/api/mcp`.
 
-1. Deben aparecer las cinco herramientas del catálogo y las dos de TMDB.
-2. Llamar `preview_tmdb_movies` con `{"query":"Harry Potter","limit":3}`.
-   Esto prueba Inspector → nuestro MCP → API TMDB + lectura del catálogo.
-3. Sin Authorization, cualquier llamada debe responder 401 con `WWW-Authenticate`
+1. Sin Authorization, cualquier llamada debe responder 401 con `WWW-Authenticate`
    y sin escrituras.
-4. Conectar con un usuario admin (OAuth). Con las migraciones `081` y `082`
-   aplicadas, importar un ID elegido del preview. Revisar ficha, portada y
-   warnings. Repetir debe devolver `skipped`.
+2. Conectar con OAuth. Recién ahí, en **Tools → List Tools**, deben aparecer las
+   cinco herramientas del catálogo y las dos de TMDB.
+3. Llamar `preview_tmdb_movies` con `{"query":"Harry Potter","limit":3}`.
+   Esto prueba Inspector → nuestro MCP → API TMDB + lectura del catálogo.
+4. Con esa sesión de un usuario admin y las migraciones `081` y `082` aplicadas,
+   importar un ID elegido del preview. Revisar ficha, portada y warnings.
+   Repetir debe devolver `skipped`.
 
 **Entorno del repositorio:** Next local está conectado a Supabase de producción.
 El paso 4 publica datos reales si se usan esas credenciales. Para verificar

@@ -21,8 +21,8 @@ export async function decideOAuthConsent(form: FormData): Promise<void> {
   const response = decision === "approve"
     ? await supabase.auth.oauth.approveAuthorization(authorizationId.data, { skipBrowserRedirect: true })
     : await supabase.auth.oauth.denyAuthorization(authorizationId.data, { skipBrowserRedirect: true })
-  if (response.error || !response.data) {
+  if (response.error || !response.data?.redirect_url) {
     redirect(`/${locale}/oauth/consent?authorization_id=${authorizationId.data}&error=invalid`)
   }
-  redirect(`/${locale}${next}`)
+  redirect(response.data.redirect_url)
 }
