@@ -15,12 +15,16 @@ import { resolveMcpAdminAuth } from "@/src/mcp/mcp-admin-auth"
 import { downloadRemoteImageFile } from "@/src/mcp/download-remote-image"
 import { briefText, catalogToolResult } from "@/src/mcp/catalog-tool-result"
 import { fictionCatalogUrl } from "@/src/mcp/catalog-urls"
+import { authorizeOAuthRequest } from "@/src/mcp/oauth/authorize-request"
+import { getMcpOAuthConfig, mcpAuthMode, oauthChallenge } from "@/src/mcp/oauth/config"
+import { PREVIEW_TMDB_MOVIES_TOOL, IMPORT_TMDB_MOVIES_TOOL, toolSecurityMeta } from "@/src/mcp/oauth/tool-policy"
+import type { McpOAuthAuthorization } from "@/src/mcp-auth/domain/mcp-authorization"
 
-export const PREVIEW_TMDB_MOVIES_TOOL = "preview_tmdb_movies"
-export const IMPORT_TMDB_MOVIES_TOOL = "import_tmdb_movies"
+export { PREVIEW_TMDB_MOVIES_TOOL, IMPORT_TMDB_MOVIES_TOOL }
 
 export type TmdbCatalogToolsContext = {
   request: Request
+  authorizeOAuth?: () => Promise<McpOAuthAuthorization>
 }
 
 const fictionExternalIdsRepoPublic = createFictionExternalIdsSupabaseAdapter(
@@ -35,6 +39,7 @@ export function registerTmdbCatalogTools(
     PREVIEW_TMDB_MOVIES_TOOL,
     {
       title: "Preview TMDB movies",
+      _meta: toolSecurityMeta(PREVIEW_TMDB_MOVIES_TOOL),
       description:
         "Search TMDB for movies to import. Returns title, year, overview, poster and import eligibility. alreadyInCatalog checks visible TMDB links only; import also checks IMDb and inactive fictions. Does not create anything. After the user confirms, call import_tmdb_movies with the chosen tmdbIds.",
       annotations: { readOnlyHint: true },
@@ -85,8 +90,9 @@ export function registerTmdbCatalogTools(
     IMPORT_TMDB_MOVIES_TOOL,
     {
       title: "Import TMDB movies",
+      _meta: toolSecurityMeta(IMPORT_TMDB_MOVIES_TOOL),
       description:
-        "Create published fictions from confirmed TMDB movie ids. Admin only (Bearer MCP_ADMIN_TOKEN). Resolves TMDB/IMDb duplicates including inactive fictions without reactivating them. Cover/contribution failures return created with warnings; retrying skips the saved fiction. Call preview_tmdb_movies first and only pass tmdbIds the user confirmed.",
+        "Create published fictions from confirmed TMDB movie ids. Requires an authorized administrator connection. Resolves TMDB/IMDb duplicates including inactive fictions without reactivating them. Cover/contribution failures return created with warnings; retrying skips the saved fiction. Call preview_tmdb_movies first and only pass tmdbIds the user confirmed.",
       annotations: { readOnlyHint: false, destructiveHint: false },
       inputSchema: {
         tmdbIds: z
@@ -97,8 +103,18 @@ export function registerTmdbCatalogTools(
       },
     },
     async ({ tmdbIds }) => {
-      const auth = resolveMcpAdminAuth(ctx.request)
-      if (!auth.ok) return { ...catalogToolResult({ success: false, error: auth.error }), isError: true }
+      const mode = mcpAuthMode()
+      const auth = mode === "oauth"
+        ? await (ctx.authorizeOAuth?.() ?? authorizeOAuthRequest(ctx.request))
+        : mode === "legacy" ? resolveMcpAdminAuth(ctx.request)
+          : { ok: false as const, error: "MCP imports are disabled" }
+      if (!auth.ok) {
+        const result = { ...catalogToolResult({ success: false, error: auth.error }), isError: true }
+        if (mode === "oauth" && "status" in auth && auth.status === 401) {
+          return { ...result, _meta: { "mcp/www_authenticate": [oauthChallenge(getMcpOAuthConfig(), true)] } }
+        }
+        return result
+      }
 
       const service = createServiceClient()
       const getService = async () => service
@@ -136,6 +152,12 @@ export function registerTmdbCatalogTools(
       }
 
       const failed = results.filter((r) => r.status === "error").length
+      if (mode === "oauth" && "clientId" in auth) {
+        console.info("[mcp] import completed", {
+          requestId: crypto.randomUUID(), userId: auth.adminUserId, clientId: auth.clientId,
+          tool: IMPORT_TMDB_MOVIES_TOOL, imported: created.length, failed,
+        })
+      }
       return catalogToolResult({
         success: failed === 0,
         imported: created.length,

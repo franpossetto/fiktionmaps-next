@@ -14,10 +14,9 @@ import {
 } from "@/src/shared/infrastructure/supabase/anon-repos"
 import { briefText, catalogToolResult } from "@/src/mcp/catalog-tool-result"
 import { fictionCatalogUrl, placeCatalogUrl } from "@/src/mcp/catalog-urls"
+import { SEARCH_CATALOG_TOOL, LIST_FICTION_PLACES_TOOL, GET_PLACE_TOOL, toolSecurityMeta } from "@/src/mcp/oauth/tool-policy"
 
-export const SEARCH_CATALOG_TOOL = "search_catalog"
-export const LIST_FICTION_PLACES_TOOL = "list_fiction_places"
-export const GET_PLACE_TOOL = "get_place"
+export { SEARCH_CATALOG_TOOL, LIST_FICTION_PLACES_TOOL, GET_PLACE_TOOL }
 
 function searchHitJson(hit: PublicCatalogSearchHit) {
   if (hit.kind === "place") {
@@ -79,6 +78,7 @@ export function registerPlaceCatalogTools(server: McpServer): void {
     SEARCH_CATALOG_TOOL,
     {
       title: "Search the published catalog",
+      _meta: toolSecurityMeta(SEARCH_CATALOG_TOOL),
       description:
         "Search published FiktionMaps fictions and visible places by place name, fiction title, or city name. A city match returns the published fictions and visible places in that city, never the city by itself. At most 20 results, ranked place name, then fiction title, then city.",
       inputSchema: {
@@ -102,6 +102,7 @@ export function registerPlaceCatalogTools(server: McpServer): void {
     LIST_FICTION_PLACES_TOOL,
     {
       title: "List visible places for a fiction",
+      _meta: toolSecurityMeta(LIST_FICTION_PLACES_TOOL),
       description:
         "List approved, active places for one published fiction. Returns nothing when the fiction is missing, inactive, or not approved.",
       inputSchema: {
@@ -124,6 +125,7 @@ export function registerPlaceCatalogTools(server: McpServer): void {
     GET_PLACE_TOOL,
     {
       title: "Get a visible place",
+      _meta: toolSecurityMeta(GET_PLACE_TOOL),
       description:
         "Get one approved, active place on a published fiction. Identify the place by its slug or id. Returns nothing when the fiction or the place is not publicly visible.",
       inputSchema: {
