@@ -236,6 +236,8 @@ async function testRegisteredToolsIncludeCatalogAndTmdb() {
   assert.deepEqual(names, [...CATALOG_TOOL_NAMES].sort())
   assert.ok(names.includes("preview_tmdb_movies"))
   assert.ok(names.includes("import_tmdb_movies"))
+  assert.ok(names.includes("preview_fiction_places"))
+  assert.ok(names.includes("import_fiction_places"))
   await client.close()
   await server.close()
 }

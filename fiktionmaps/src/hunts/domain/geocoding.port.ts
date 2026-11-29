@@ -3,6 +3,11 @@ export interface HuntGeocodingResult {
   lng: number
   formattedAddress: string
   provider: "mapbox" | "google"
+  /** POI or street name when the provider returns one. */
+  name: string | null
+  city: string | null
+  region: string | null
+  country: string | null
 }
 
 export interface HuntGeocodingPort {

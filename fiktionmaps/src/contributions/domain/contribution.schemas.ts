@@ -27,7 +27,7 @@ const fictionPersonRoleSchema = z.enum([
 
 const contributionEntityTypeSchema = z.enum(["fiction", "place", "scene"])
 
-const contributionOriginSchema = z.enum(["manual", "hunt"]).default("manual")
+const contributionOriginSchema = z.enum(["manual", "hunt", "mcp"]).default("manual")
 
 export const createContributionSchema = z.object({
   type: contributionTypeSchema,

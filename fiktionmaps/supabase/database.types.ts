@@ -1625,6 +1625,13 @@ export type Database = {
         }
         Returns: Json
       }
+      import_fiction_place: {
+        Args: {
+          p_fiction_id: string
+          p_data: Json
+        }
+        Returns: Json
+      }
       check_username_available: {
         Args: { p_username: string }
         Returns: boolean

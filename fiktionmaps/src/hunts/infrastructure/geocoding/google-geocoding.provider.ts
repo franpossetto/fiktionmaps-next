@@ -5,13 +5,21 @@ const TIMEOUT_MS = 8_000
 const MAX_ATTEMPTS = 3
 const RETRY_DELAY_MS = 600
 
+type AddressComponent = { long_name?: string; types?: string[] }
+
 type GeocodingResponse = {
   results: Array<{
     formatted_address: string
     geometry: { location: { lat: number; lng: number } }
+    address_components?: AddressComponent[]
   }>
   status: string
   error_message?: string
+}
+
+function component(components: AddressComponent[] | undefined, type: string): string | null {
+  const text = components?.find((item) => item.types?.includes(type))?.long_name?.trim()
+  return text || null
 }
 
 const RETRYABLE_STATUSES = new Set(["REQUEST_DENIED", "OVER_QUERY_LIMIT"])
@@ -48,6 +56,11 @@ export class GoogleGeocodingProvider implements HuntGeocodingPort {
             lng: top.geometry.location.lng,
             formattedAddress: top.formatted_address,
             provider: "google",
+            name: null,
+            city: component(top.address_components, "locality")
+              ?? component(top.address_components, "postal_town"),
+            region: component(top.address_components, "administrative_area_level_1"),
+            country: component(top.address_components, "country"),
           }
         }
 

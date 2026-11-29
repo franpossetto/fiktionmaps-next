@@ -4,6 +4,7 @@ import type { Database } from "@/supabase/database.types"
 import { registerFictionCatalogTools } from "@/src/mcp/fiction-catalog-tools"
 import { registerPlaceCatalogTools } from "@/src/mcp/place-catalog-tools"
 import { registerSceneCatalogTools } from "@/src/mcp/scene-catalog-tools"
+import { registerPlaceImportTools } from "@/src/mcp/place-import-tools"
 import { registerTmdbCatalogTools } from "@/src/mcp/tmdb-catalog-tools"
 
 export const CATALOG_TOOL_NAMES = [
@@ -14,6 +15,8 @@ export const CATALOG_TOOL_NAMES = [
   "list_scenes",
   "preview_tmdb_movies",
   "import_tmdb_movies",
+  "preview_fiction_places",
+  "import_fiction_places",
 ] as const
 
 /** The signed-in Supabase session. Tools that write use this client, so RLS applies. */
@@ -31,5 +34,6 @@ export function createCatalogMcpServer(ctx: CatalogMcpContext): McpServer {
   registerPlaceCatalogTools(server)
   registerSceneCatalogTools(server)
   registerTmdbCatalogTools(server, ctx)
+  registerPlaceImportTools(server, ctx)
   return server
 }
