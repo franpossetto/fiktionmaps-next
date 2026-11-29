@@ -10,7 +10,7 @@ import type { GeocodedPlaceLocation } from "../src/places/domain/place-import-as
 import type { PlaceImportRepositoryPort } from "../src/places/domain/place-import.repository"
 import { distanceMeters } from "../src/places/domain/place-proximity"
 import { importStreetViewSchema } from "../src/places/domain/place-import.schemas"
-import { imageFormatFromBytes, isBlockedIpAddress } from "../src/mcp/download-remote-image"
+import { downloadRemoteImageFile, imageFormatFromBytes, isBlockedIpAddress } from "../src/mcp/download-remote-image"
 
 const FICTION_ID = "00000000-0000-4000-8000-000000000010"
 const ADMIN_ID = "00000000-0000-4000-8000-000000000001"
@@ -419,6 +419,42 @@ function testImageGuards() {
   assert.equal(isBlockedIpAddress("8.8.8.8"), false)
 }
 
+async function testPinnedImageConnection() {
+  const dns = await import("node:dns")
+  dns.setServers(["1.1.1.1", "8.8.8.8"])
+  const [address] = await dns.promises.resolve4("example.com")
+  assert.equal(isBlockedIpAddress(address), false)
+  const errors: unknown[][] = []
+  const warnings: unknown[][] = []
+  const originalError = console.error
+  const originalWarn = console.warn
+  console.error = (...args: unknown[]) => {
+    errors.push(args)
+  }
+  console.warn = (...args: unknown[]) => {
+    warnings.push(args)
+  }
+  try {
+    const matched = await downloadRemoteImageFile("https://example.com/", "example.bin", async (hostname) => {
+      assert.equal(hostname, "example.com")
+      return [{ address, family: 4 }]
+    })
+    assert.equal(matched, null)
+    assert.equal(errors.length, 0)
+    assert.equal(warnings.length, 0)
+
+    const pinnedElsewhere = await downloadRemoteImageFile("https://example.com/", "example.bin", async () => {
+      return [{ address: "1.1.1.1", family: 4 }]
+    })
+    assert.equal(pinnedElsewhere, null)
+    assert.equal(errors.length, 0)
+    assert.match(warnings.map((args) => args.join(" ")).join("\n"), /HTTP 403/)
+  } finally {
+    console.error = originalError
+    console.warn = originalWarn
+  }
+}
+
 async function main() {
   testAssessment()
   testImageGuards()
@@ -429,6 +465,7 @@ async function main() {
   await testNonAdminDoesNotWrite()
   await testPreviewFlagsBatchDuplicate()
   await testRepoSkipDoesNotAttachImage()
+  await testPinnedImageConnection()
   console.log("place import checks passed")
 }
 

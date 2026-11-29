@@ -1,5 +1,8 @@
+import type { LookupAddress, LookupOptions } from "node:dns"
 import { lookup } from "node:dns/promises"
+import https from "node:https"
 import { isIP } from "node:net"
+import { Readable } from "node:stream"
 
 const TIMEOUT_MS = 15_000
 const MAX_BYTES = 10 * 1024 * 1024
@@ -59,20 +62,79 @@ function isBlockedHostname(hostname: string): boolean {
   return host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host === "metadata.google.internal"
 }
 
-async function assertPublicHttpsUrl(raw: string): Promise<URL> {
+type HostAddress = { address: string; family: number }
+type CheckedUrl = { url: URL; address: string }
+type ResolveHost = (hostname: string) => Promise<HostAddress[]>
+
+const resolvePublicHost: ResolveHost = (hostname) => lookup(hostname, { all: true })
+
+function pinConnectionLookup(address: string) {
+  const family = isIP(address)
+  return (_hostname: string, options: LookupOptions, callback: (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void) => {
+    if (family === 0 || isBlockedIpAddress(address)) {
+      const error = new Error("Image host is not allowed") as NodeJS.ErrnoException
+      error.code = "ECONNREFUSED"
+      ;(callback as (err: NodeJS.ErrnoException) => void)(error)
+      return
+    }
+    if (options.all) callback(null, [{ address, family }])
+    else callback(null, address, family)
+  }
+}
+
+async function assertPublicHttpsUrl(raw: string, resolveHost: ResolveHost): Promise<CheckedUrl> {
   const url = new URL(raw)
   if (url.protocol !== "https:") throw new Error("Image URL must be https")
   if (url.username || url.password) throw new Error("Image URL cannot include credentials")
   if (isBlockedHostname(url.hostname)) throw new Error("Image host is not allowed")
   if (isIP(url.hostname)) {
     if (isBlockedIpAddress(url.hostname)) throw new Error("Image host is not allowed")
-    return url
+    return { url, address: url.hostname }
   }
-  const addresses = await lookup(url.hostname, { all: true })
+  const addresses = await resolveHost(url.hostname)
   if (addresses.length === 0 || addresses.some((address) => isBlockedIpAddress(address.address))) {
     throw new Error("Image host is not allowed")
   }
-  return url
+  const chosen = addresses.find((address) => address.family === 4) ?? addresses[0]
+  return { url, address: chosen.address }
+}
+
+function fetchPinned(target: CheckedUrl): Promise<Response> {
+  const agent = new https.Agent({ keepAlive: false })
+  const hostname = target.url.hostname
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      {
+        agent,
+        protocol: "https:",
+        hostname,
+        port: target.url.port || 443,
+        method: "GET",
+        path: `${target.url.pathname}${target.url.search}`,
+        servername: isIP(hostname) ? undefined : hostname,
+        headers: { host: target.url.host, accept: "image/*,*/*;q=0.8" },
+        setHost: false,
+        lookup: pinConnectionLookup(target.address),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      },
+      (incoming) => {
+        incoming.on("close", () => agent.destroy())
+        const headers = new Headers()
+        for (const [key, value] of Object.entries(incoming.headers)) {
+          if (value === undefined) continue
+          const items = Array.isArray(value) ? value : [value]
+          for (const item of items) headers.append(key, item)
+        }
+        const body = Readable.toWeb(incoming) as ReadableStream<Uint8Array>
+        resolve(new Response(body, { status: incoming.statusCode ?? 0, headers }))
+      },
+    )
+    req.on("error", (error) => {
+      agent.destroy()
+      reject(error)
+    })
+    req.end()
+  })
 }
 
 async function readLimited(response: Response): Promise<Buffer | null> {
@@ -98,24 +160,24 @@ async function readLimited(response: Response): Promise<Buffer | null> {
 export async function downloadRemoteImageFile(
   url: string,
   fileName: string,
+  resolveHost: ResolveHost = resolvePublicHost,
 ): Promise<File | null> {
   const trimmed = url.trim()
   if (!trimmed) return null
   try {
     let current = trimmed
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      const target = await assertPublicHttpsUrl(current)
-      const response = await fetch(target, {
-        redirect: "manual",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      })
+      const target = await assertPublicHttpsUrl(current, resolveHost)
+      const response = await fetchPinned(target)
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get("location")
+        await response.body?.cancel()
         if (!location || hop === MAX_REDIRECTS) return null
-        current = new URL(location, target).href
+        current = new URL(location, target.url).href
         continue
       }
       if (!response.ok) {
+        await response.body?.cancel()
         console.warn(`[mcp/image] ${trimmed} → HTTP ${response.status}`)
         return null
       }
