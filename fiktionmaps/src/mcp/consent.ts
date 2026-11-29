@@ -1,8 +1,11 @@
 import { z } from "zod"
 import { createClient } from "@/lib/supabase/server"
 
+/** Supabase OAuth authorization ids are opaque strings, not UUIDs. */
+export const oauthAuthorizationId = z.string().regex(/^[A-Za-z0-9_-]{16,128}$/)
+
 export async function getOAuthConsent(authorizationId: string) {
-  if (!z.string().uuid().safeParse(authorizationId).success) return { status: "invalid" as const }
+  if (!oauthAuthorizationId.safeParse(authorizationId).success) return { status: "invalid" as const }
   const supabase = await createClient()
   const { data: userData, error: userError } = await supabase.auth.getUser()
   if (userError || !userData.user) return { status: "login" as const }
