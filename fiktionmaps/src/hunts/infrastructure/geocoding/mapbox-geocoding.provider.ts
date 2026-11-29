@@ -3,9 +3,18 @@ import type { HuntGeocodingPort, HuntGeocodingResult } from "@/src/hunts/domain/
 const BASE_URL = "https://api.mapbox.com/geocoding/v5/mapbox.places"
 const TIMEOUT_MS = 8_000
 
+type MapboxContext = { id: string; text?: string }
+
 type MapboxFeature = {
   center: [number, number]
   place_name: string
+  text?: string
+  context?: MapboxContext[]
+}
+
+function contextText(feature: MapboxFeature, prefix: string): string | null {
+  const text = feature.context?.find((item) => item.id.startsWith(prefix))?.text?.trim()
+  return text || null
 }
 
 export class MapboxGeocodingProvider implements HuntGeocodingPort {
@@ -47,6 +56,10 @@ export class MapboxGeocodingProvider implements HuntGeocodingPort {
         lng,
         formattedAddress: feature.place_name,
         provider: "mapbox",
+        name: feature.text?.trim() || null,
+        city: contextText(feature, "place.") ?? contextText(feature, "locality."),
+        region: contextText(feature, "region."),
+        country: contextText(feature, "country."),
       }
     } catch (err) {
       console.error(`[hunt/geocode/mapbox] "${query}" failed:`, err)
