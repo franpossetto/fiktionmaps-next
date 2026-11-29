@@ -1,5 +1,9 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js"
 import { createCatalogMcpServer } from "@/src/mcp/register-catalog-tools"
+import { authenticateOAuthRequest, authorizeOAuthRequest } from "@/src/mcp/oauth/authorize-request"
+import { gateOAuthRequest } from "@/src/mcp/oauth/http-gate"
+import { mcpAuthMode } from "@/src/mcp/oauth/config"
+import type { McpOAuthAuthorization } from "@/src/mcp-auth/domain/mcp-authorization"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -9,6 +13,7 @@ const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
   "Access-Control-Allow-Headers":
     "Content-Type, Accept, Authorization, MCP-Protocol-Version, Mcp-Session-Id",
+  "Access-Control-Expose-Headers": "WWW-Authenticate, MCP-Protocol-Version, Mcp-Session-Id",
 }
 
 function withCors(response: Response): Response {
@@ -22,12 +27,25 @@ function withCors(response: Response): Response {
 }
 
 async function handleMcp(req: Request): Promise<Response> {
-  const server = createCatalogMcpServer({ request: req })
+  // A promise scoped to this one HTTP request; never share user identity globally.
+  let authorization: Promise<McpOAuthAuthorization> | undefined
+  const authorize = () => authorization ??= authorizeOAuthRequest(req)
+  let parsedBody: unknown
+  if (mcpAuthMode() === "oauth") {
+    try {
+      const gate = await gateOAuthRequest(req, authorize, () => authenticateOAuthRequest(req))
+      if ("response" in gate) return withCors(gate.response)
+      parsedBody = gate.parsedBody
+    } catch {
+      return withCors(Response.json({ error: "OAuth is unavailable" }, { status: 503 }))
+    }
+  }
+  const server = createCatalogMcpServer({ request: req, authorizeOAuth: authorize })
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
   })
   await server.connect(transport)
-  return withCors(await transport.handleRequest(req))
+  return withCors(await transport.handleRequest(req, { parsedBody }))
 }
 
 export function GET(req: Request): Promise<Response> {
