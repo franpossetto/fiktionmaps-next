@@ -1,14 +1,56 @@
 "use client"
 
-import { useState, type ReactNode } from "react"
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
 import { Bookmark } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { usePathname } from "@/i18n/navigation"
 import { Link } from "@/i18n/navigation"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/context/auth-context"
-import { togglePlaceWishlistAction } from "@/src/place-wishlists/infrastructure/next/place-wishlist.actions"
+import {
+  listWishlistedPlaceIdsAction,
+  togglePlaceWishlistAction,
+} from "@/src/place-wishlists/infrastructure/next/place-wishlist.actions"
 import { cn } from "@/lib/utils"
+
+const WishlistIdsContext = createContext<ReadonlySet<string> | null>(null)
+
+/**
+ * Loads the viewer's wishlist after the public fiction page has rendered,
+ * so the page itself does not wait on Auth.
+ */
+export function FictionWishlistProvider({
+  placeIds,
+  children,
+}: {
+  placeIds: string[]
+  children: ReactNode
+}) {
+  const { user, isAuthReady } = useAuth()
+  const [ids, setIds] = useState<string[]>([])
+  const key = useMemo(() => [...new Set(placeIds)].sort().join(","), [placeIds])
+  const idSet = useMemo(() => new Set(ids), [ids])
+
+  useEffect(() => {
+    if (!isAuthReady || !user || !key) {
+      setIds([])
+      return
+    }
+    let cancelled = false
+    listWishlistedPlaceIdsAction(key.split(","))
+      .then((result) => {
+        if (!cancelled && result.success) setIds(result.placeIds)
+      })
+      .catch(() => {
+        if (!cancelled) setIds([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isAuthReady, user, key])
+
+  return <WishlistIdsContext.Provider value={idSet}>{children}</WishlistIdsContext.Provider>
+}
 
 export function PlaceWishlistToggle({
   placeId,
@@ -22,8 +64,14 @@ export function PlaceWishlistToggle({
   const t = useTranslations("Fictions")
   const pathname = usePathname()
   const { user, isAuthReady } = useAuth()
+  const wishlistIds = useContext(WishlistIdsContext)
   const [wishlisted, setWishlisted] = useState(initialWishlisted)
   const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (!wishlistIds) return
+    setWishlisted(wishlistIds.has(placeId))
+  }, [wishlistIds, placeId])
 
   const loginHref = `/login?next=${encodeURIComponent(pathname)}`
   const label = wishlisted ? t("placeWishlistOnMyList") : t("placeWishlistWantToVisit")

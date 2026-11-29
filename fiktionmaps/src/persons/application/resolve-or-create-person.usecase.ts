@@ -3,7 +3,7 @@ import type { PersonsRepositoryPort } from "@/src/persons/domain/person.reposito
 
 export async function resolveOrCreatePerson(
   name: string,
-  repo: PersonsRepositoryPort,
+  repo: Pick<PersonsRepositoryPort, "findByNormalizedName" | "create">,
 ): Promise<Person | null> {
   const trimmed = name.trim()
   if (!trimmed) return null

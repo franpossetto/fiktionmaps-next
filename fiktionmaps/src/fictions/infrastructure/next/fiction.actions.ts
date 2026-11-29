@@ -1,6 +1,7 @@
 "use server"
 
 import { revalidatePath, updateTag } from "next/cache"
+import { revalidatePublicFictionPaths } from "@/src/fictions/infrastructure/next/revalidate-public-fiction-paths"
 import { z } from "zod"
 import { zodErrorMessage } from "@/lib/validation/http"
 import { interestIdsBodySchema } from "@/lib/validation/api-payloads"
@@ -137,6 +138,7 @@ export async function linkFictionPrimaryCreditAction(
 
     revalidatePath("/admin")
     updateTag("fictions")
+    revalidatePublicFictionPaths()
     return { success: true }
   } catch (e) {
     console.error("[linkFictionPrimaryCreditAction]", e)
@@ -220,6 +222,7 @@ export async function uploadFictionImageAction(
   revalidatePath(`/admin/fiction/${fictionId}`)
   revalidatePath(`/admin/fiction/${fictionId}/improve-photo`)
   updateTag("fictions")
+  revalidatePublicFictionPaths()
 
   if (role === "cover") {
     return {
@@ -257,6 +260,7 @@ export async function updateFictionAction(id: string, formData: FormData): Promi
   revalidatePath("/admin")
   revalidatePath(`/admin/fiction/${id}`)
   updateTag("fictions")
+  revalidatePublicFictionPaths(fiction.slug)
   return { success: true, fiction }
 }
 
@@ -313,6 +317,7 @@ export async function createFictionWithImagesAction(formData: FormData): Promise
   updateTag("fictions")
   updateTag(`fiction-${result.fiction.id}`)
   updateTag("contributions")
+  revalidatePublicFictionPaths(result.fiction.slug)
   if (result.contributionAutoApproved) updateTag("profiles")
 
   if (typeof result.contributionAutoApproved === "boolean") {
@@ -343,6 +348,7 @@ export async function deleteFictionAction(id: string): Promise<DeleteFictionResu
   revalidatePath("/admin")
   revalidatePath(`/admin/fiction/${id}`)
   updateTag("fictions")
+  revalidatePublicFictionPaths()
   return { success: true }
 }
 
@@ -368,6 +374,7 @@ export async function setFictionActiveAction(id: string, active: boolean): Promi
   revalidatePath("/admin")
   revalidatePath(`/admin/fiction/${id}`)
   updateTag("fictions")
+  revalidatePublicFictionPaths(fiction.slug)
   return { success: true, fiction }
 }
 
@@ -428,6 +435,7 @@ export async function setFictionInterestsAction(fictionId: string, interestIds: 
   revalidatePath("/admin")
   revalidatePath(`/admin/fiction/${fictionId}`)
   updateTag("fictions")
+  revalidatePublicFictionPaths()
   return { success: true }
 }
 

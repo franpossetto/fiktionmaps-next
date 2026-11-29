@@ -9,9 +9,11 @@ import {
   type ImportTmdbMoviesDeps,
 } from "../src/fictions/application/import-tmdb-movies.usecase"
 import { previewTmdbMoviesUseCase } from "../src/fictions/application/preview-tmdb-movies.usecase"
+import type { FictionWithMedia } from "../src/fictions/domain/fiction.entity"
 import type { FictionImportRepositoryPort } from "../src/fictions/domain/fiction-import.repository"
 import { createClient } from "@supabase/supabase-js"
 import { createCatalogMcpServer } from "../src/mcp/register-catalog-tools"
+import type { Person } from "../src/persons/domain/person.entity"
 import type { TmdbMovieDetails } from "../src/tmdb/domain/tmdb.types"
 import { TmdbProvider } from "../src/tmdb/infrastructure/tmdb.provider"
 
@@ -34,14 +36,39 @@ function movie(overrides: Partial<TmdbMovieDetails> = {}): TmdbMovieDetails {
     posterUrl: "https://image.tmdb.org/t/p/w500/cover.jpg",
     backdropPath: null,
     backdropUrl: null,
+    directors: [],
     ...overrides,
+  }
+}
+
+function makePerson(id: string, name: string): Person {
+  return {
+    id,
+    name,
+    bio: null,
+    photo_url: null,
+    birth_year: null,
+    nationality: null,
+    created_at: "2020-01-01T00:00:00.000Z",
+    updated_at: "2020-01-01T00:00:00.000Z",
   }
 }
 
 type ImportResult = Awaited<ReturnType<FictionImportRepositoryPort["importMovie"]>>
 
 function fixture() {
-  const calls = { imports: 0, contributions: 0, uploads: 0 }
+  const calls = {
+    imports: 0,
+    contributions: 0,
+    uploads: 0,
+    roles: [] as Array<"cover" | "banner">,
+    personsCreated: 0,
+    directorLinks: 0,
+    authorUpdates: 0,
+    author: null as string | null,
+    lastEntries: [] as Array<{ person_id: string; role: string; sort_order?: number }>,
+  }
+  const personsByName = new Map<string, Person>()
   const saved = new Map<number, ImportResult["fiction"]>()
   const deps: ImportTmdbMoviesDeps = {
     tmdb: { getMovie: async (tmdbId) => movie({ tmdbId }) },
@@ -71,14 +98,39 @@ function fixture() {
       },
       approve: async () => true,
     } as unknown as ContributionsRepositoryPort,
+    personsRepo: {
+      findByNormalizedName: async (name) => personsByName.get(name.trim().toLowerCase()) ?? null,
+      create: async (data) => {
+        calls.personsCreated++
+        const person = makePerson(`person-${calls.personsCreated}`, data.name)
+        personsByName.set(data.name.trim().toLowerCase(), person)
+        return person
+      },
+      setForFiction: async (_fictionId, entries) => {
+        calls.directorLinks++
+        calls.lastEntries = entries.map((entry) => ({
+          person_id: entry.person_id,
+          role: entry.role,
+          sort_order: entry.sort_order,
+        }))
+      },
+    },
+    fictionsRepo: {
+      update: async (id, data) => {
+        calls.authorUpdates++
+        calls.author = typeof data.author === "string" ? data.author : null
+        return { id } as FictionWithMedia
+      },
+    },
     downloadImageFile: async () => new File(["image"], "cover.jpg", { type: "image/jpeg" }),
-    uploadFictionImage: async ({ fictionId }) => {
+    uploadFictionImage: async ({ fictionId, role }) => {
       // Identity must be committed before any upload starts.
       assert.ok([...saved.values()].some((fiction) => fiction.id === fictionId))
       calls.uploads++
+      calls.roles.push(role)
     },
   }
-  return { deps, saved, calls }
+  return { deps, saved, calls, personsByName }
 }
 
 async function testRetryAfterCoverFailure() {
@@ -146,6 +198,180 @@ async function testContributionAndDownloadWarnings() {
   assert.equal(result.warnings.length, 2)
   assert.match(result.warnings[0], /contribution failed/)
   assert.match(result.warnings[1], /cover failed/)
+}
+
+async function testBannerAndDirectorsOnCreate() {
+  const { deps, calls, personsByName } = fixture()
+  personsByName.set("david dobkin", makePerson("person-existing", "David Dobkin"))
+  const backdropUrl = "https://image.tmdb.org/t/p/w780/wide.jpg"
+  deps.tmdb.getMovie = async () => movie({
+    tmdbId: 455,
+    title: "Wedding Crashers",
+    backdropUrl,
+    directors: ["David Dobkin", "David Dobkin", "Second Director"],
+  })
+  const downloads: string[] = []
+  deps.downloadImageFile = async (url, fileName) => {
+    downloads.push(`${fileName}|${url}`)
+    return new File(["image"], fileName, { type: "image/jpeg" })
+  }
+  const [created] = await importTmdbMoviesUseCase([455], ADMIN_ID, deps)
+  assert.equal(created.status, "created")
+  if (created.status !== "created") throw new Error("Expected created")
+  assert.deepEqual(created.warnings, [])
+  assert.deepEqual(calls.roles, ["cover", "banner"])
+  assert.deepEqual(downloads, [
+    `tmdb-455-cover.jpg|https://image.tmdb.org/t/p/w500/cover.jpg`,
+    `tmdb-455-banner.jpg|${backdropUrl}`,
+  ])
+  assert.equal(calls.personsCreated, 1)
+  assert.equal(personsByName.get("david dobkin")?.id, "person-existing")
+  assert.equal(calls.directorLinks, 1)
+  assert.deepEqual(calls.lastEntries, [
+    { person_id: "person-existing", role: "director", sort_order: 0 },
+    { person_id: personsByName.get("second director")?.id, role: "director", sort_order: 1 },
+  ])
+  assert.equal(calls.authorUpdates, 1)
+  assert.equal(calls.author, "David Dobkin")
+
+  const [retry] = await importTmdbMoviesUseCase([455], ADMIN_ID, deps)
+  assert.equal(retry.status, "skipped")
+  assert.equal(calls.uploads, 2)
+  assert.equal(calls.directorLinks, 1)
+  assert.equal(calls.personsCreated, 1)
+  assert.equal(calls.authorUpdates, 1)
+}
+
+async function testMissingBackdropAndDirectorStillCreates() {
+  const { deps, calls } = fixture()
+  deps.tmdb.getMovie = async () => movie({ backdropUrl: null, directors: [] })
+  const [result] = await importTmdbMoviesUseCase([671], ADMIN_ID, deps)
+  assert.equal(result.status, "created")
+  if (result.status !== "created") throw new Error("Expected created")
+  assert.deepEqual(result.warnings, [])
+  assert.deepEqual(calls.roles, ["cover"])
+  assert.equal(calls.directorLinks, 0)
+  assert.equal(calls.authorUpdates, 0)
+}
+
+async function testBannerAndDirectorFailuresWarn() {
+  const { deps, calls } = fixture()
+  deps.tmdb.getMovie = async () => movie({
+    backdropUrl: "https://image.tmdb.org/t/p/w780/wide.jpg",
+    directors: ["David Dobkin", "Second Director"],
+  })
+  deps.downloadImageFile = async (_url, fileName) => (
+    fileName.includes("banner") ? null : new File(["image"], fileName, { type: "image/jpeg" })
+  )
+  deps.personsRepo.setForFiction = async () => { throw new Error("Credits unavailable") }
+  const [failedLink] = await importTmdbMoviesUseCase([671], ADMIN_ID, deps)
+  assert.equal(failedLink.status, "created")
+  if (failedLink.status !== "created") throw new Error("Expected created")
+  assert.equal(calls.roles.includes("cover"), true)
+  assert.match(failedLink.warnings.join("\n"), /banner failed: Could not download the backdrop/)
+  assert.match(failedLink.warnings.join("\n"), /directors failed: Credits unavailable/)
+  assert.equal(calls.authorUpdates, 0)
+  assert.equal(calls.personsCreated, 2)
+
+  const unresolved = fixture()
+  unresolved.deps.tmdb.getMovie = async () => movie({ tmdbId: 672, directors: ["Nora Ephron"] })
+  unresolved.deps.personsRepo.create = async () => null
+  const [failedCreate] = await importTmdbMoviesUseCase([672], ADMIN_ID, unresolved.deps)
+  assert.equal(failedCreate.status, "created")
+  if (failedCreate.status !== "created") throw new Error("Expected created")
+  assert.match(failedCreate.warnings.join("\n"), /directors failed: Could not save director Nora Ephron/)
+  assert.equal(unresolved.calls.directorLinks, 0)
+  assert.equal(unresolved.calls.authorUpdates, 0)
+
+  const unnamed = fixture()
+  unnamed.deps.tmdb.getMovie = async () => movie({ tmdbId: 673, directors: ["David Dobkin"] })
+  unnamed.deps.fictionsRepo.update = async () => null
+  const [failedName] = await importTmdbMoviesUseCase([673], ADMIN_ID, unnamed.deps)
+  assert.equal(failedName.status, "created")
+  if (failedName.status !== "created") throw new Error("Expected created")
+  assert.equal(unnamed.calls.directorLinks, 1)
+  assert.match(failedName.warnings.join("\n"), /director name failed/)
+}
+
+async function testPreviewIncludesBackdropUrl() {
+  const wide = "https://image.tmdb.org/t/p/w780/wide.jpg"
+  const deps = {
+    tmdb: { searchMovies: async () => [
+      { ...movie({ backdropUrl: wide }), popularity: 1 },
+      { ...movie({ tmdbId: 2, backdropUrl: null }), popularity: 1 },
+    ] },
+    fictionExternalIds: { findActiveFictionByExternalId: async () => null },
+  }
+  const results = await previewTmdbMoviesUseCase("Wedding Crashers", deps)
+  assert.deepEqual(results.map((result) => result.backdropUrl), [wide, null])
+}
+
+async function testProviderMapsBackdropAndDirectors() {
+  const originalFetch = globalThis.fetch
+  const token = process.env.TMDB_ACCESS_TOKEN
+  const key = process.env.TMDB_API_KEY
+  try {
+    delete process.env.TMDB_API_KEY
+    process.env.TMDB_ACCESS_TOKEN = "test-token"
+    globalThis.fetch = async (input) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url)
+      if (url.pathname === "/3/search/movie") {
+        return Response.json({
+          results: [{
+            id: 455,
+            title: "Wedding Crashers",
+            release_date: "2005-07-15",
+            overview: "Two guys",
+            poster_path: "/poster.jpg",
+            backdrop_path: "/wide.jpg",
+          }, {
+            id: 1,
+            title: "No Wide Shot",
+            release_date: "2001-01-01",
+            poster_path: null,
+            backdrop_path: null,
+          }],
+        })
+      }
+      if (url.pathname === "/3/movie/455") {
+        assert.equal(url.searchParams.get("append_to_response"), "credits")
+        assert.equal(url.searchParams.get("language"), "en-US")
+        return Response.json({
+          id: 455,
+          title: "Wedding Crashers",
+          release_date: "2005-07-15",
+          overview: "Two guys",
+          poster_path: "/poster.jpg",
+          backdrop_path: "/wide.jpg",
+          credits: {
+            crew: [
+              { name: "David Dobkin", job: "Director" },
+              { name: "  ", job: "Director" },
+              { name: "David Dobkin", job: "Director" },
+              { name: "Someone", job: "Producer" },
+              { name: "Second Director", job: "Director" },
+              { name: "Helper", job: "Assistant Director" },
+            ],
+          },
+        })
+      }
+      throw new Error(`Unexpected ${url.pathname}`)
+    }
+    const provider = new TmdbProvider()
+    const hits = await provider.searchMovies("Wedding Crashers")
+    assert.equal(hits[0]?.backdropUrl, "https://image.tmdb.org/t/p/w780/wide.jpg")
+    assert.equal(hits[0]?.posterUrl, "https://image.tmdb.org/t/p/w500/poster.jpg")
+    assert.equal(hits[1]?.backdropUrl, null)
+    const details = await provider.getMovie(455)
+    assert.equal(details?.backdropUrl, "https://image.tmdb.org/t/p/w780/wide.jpg")
+    assert.deepEqual(details?.directors, ["David Dobkin", "Second Director"])
+  } finally {
+    globalThis.fetch = originalFetch
+    if (token === undefined) delete process.env.TMDB_ACCESS_TOKEN
+    else process.env.TMDB_ACCESS_TOKEN = token
+    if (key === undefined) delete process.env.TMDB_API_KEY
+    else process.env.TMDB_API_KEY = key
+  }
 }
 
 async function testPreviewValidationAndReadFailure() {
@@ -283,6 +509,7 @@ async function testAuthenticatedMcpImportAndRouteInvalidation() {
       { tag: "fictions", profile: { expire: 0 } },
       { tag: "contributions", profile: { expire: 0 } },
       { tag: "profiles", profile: { expire: 0 } },
+      { tag: "persons", profile: { expire: 0 } },
     ])
   } finally {
     await client.close()
@@ -301,6 +528,11 @@ async function main() {
   await testPersistenceFailureStopsSideEffects()
   await testValidationAndPartialBatch()
   await testContributionAndDownloadWarnings()
+  await testBannerAndDirectorsOnCreate()
+  await testMissingBackdropAndDirectorStillCreates()
+  await testBannerAndDirectorFailuresWarn()
+  await testPreviewIncludesBackdropUrl()
+  await testProviderMapsBackdropAndDirectors()
   await testPreviewValidationAndReadFailure()
   await testProviderErrors()
   await testAuthenticatedMcpImportAndRouteInvalidation()

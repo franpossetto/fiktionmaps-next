@@ -9,6 +9,7 @@ export type PreviewTmdbMovieCandidate = {
   year: number | null
   overview: string
   posterUrl: string | null
+  backdropUrl: string | null
   alreadyInCatalog: boolean
   existingFictionId: string | null
   existingFictionSlug: string | null
@@ -48,6 +49,7 @@ export async function previewTmdbMoviesUseCase(
       year: hit.year,
       overview: hit.overview,
       posterUrl: hit.posterUrl,
+      backdropUrl: hit.backdropUrl,
       alreadyInCatalog: Boolean(existing),
       existingFictionId: existing?.id ?? null,
       existingFictionSlug: existing?.slug ?? null,

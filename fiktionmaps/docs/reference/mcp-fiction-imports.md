@@ -5,7 +5,7 @@
 Endpoint: `/api/mcp`, transporte Streamable HTTP, runtime Node.js.
 
 - `preview_tmdb_movies({ query, limit? })`: búsqueda pública de hasta 20 películas
-  en TMDB. Devuelve título, año, resumen, portada, `importable`, `validationError`
+  en TMDB. Devuelve título, año, resumen, portada, `backdropUrl` (o null), `importable`, `validationError`
   y coincidencia con un vínculo TMDB visible. No escribe datos. `alreadyInCatalog`
   es orientativo: la comprobación definitiva de IMDb y fichas inactivas sucede
   durante la importación. Actualmente `importable` valida el año; la importación
@@ -52,15 +52,19 @@ aplicadas.
 - La función corre como el usuario conectado (`authenticated`) y exige
   `is_admin_profile()`. `created_by` es `auth.uid()`. Publica la ficha nueva dentro
   de la transacción.
-- Después se registra la contribución usando el flujo existente y se descarga
-  la portada. Fallos en estas etapas devuelven `created` con `warnings` y el ID
-  persistido; no presentan la ficción guardada como si no existiera.
-- Repetir la importación devuelve `skipped` y no duplica contribuciones ni intenta
-  reemplazar portadas. Los warnings requieren completar/revisar esos datos desde
+- Después se registra la contribución, se descargan la portada y el backdrop
+  (archivo con rol `banner`) y se vinculan los directores. Cada director se
+  reutiliza o se crea en `persons` por nombre y queda en `fiction_persons` con
+  rol `director`, una fila por persona. `fictions.author` queda con el primero.
+  Fallos en estas etapas devuelven `created` con `warnings` y el ID persistido;
+  no presentan la ficción guardada como si no existiera. Sin backdrop o sin
+  director, la ficha se crea igual y solo hay aviso si el paso falló.
+- Repetir la importación devuelve `skipped` y no duplica contribuciones, imágenes
+  ni créditos. Los warnings requieren completar/revisar esos datos desde
   el flujo administrativo existente. Una interrupción tras confirmar la transacción
   también puede dejar esos pasos pendientes; los reintentos preservan la identidad.
 - La invalidación usa `revalidateTag(tag, { expire: 0 })` para `fictions`,
-  `contributions` y `profiles` cuando se crearon fichas, incluso con warnings.
+  `contributions`, `profiles` y `persons` cuando se crearon fichas, incluso con warnings.
 
 TMDB entrega el texto en `en-US`: `content_language` es `en`; `original_language`
 se obtiene de TMDB y se adapta a los idiomas admitidos por el dominio.
@@ -106,7 +110,7 @@ Abrir la URL impresa por Inspector. Elegir **Streamable HTTP** y conectar a
 3. Llamar `preview_tmdb_movies` con `{"query":"Harry Potter","limit":3}`.
    Esto prueba Inspector → nuestro MCP → API TMDB + lectura del catálogo.
 4. Con esa sesión de un usuario admin y las migraciones `081` y `082` aplicadas,
-   importar un ID elegido del preview. Revisar ficha, portada y warnings.
+   importar un ID elegido del preview. Revisar ficha, portada, banner, director y warnings.
    Repetir debe devolver `skipped`.
 
 **Entorno del repositorio:** Next local está conectado a Supabase de producción.

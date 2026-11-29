@@ -37,9 +37,10 @@ export function FictionCatalog({
   const t = useTranslations("Fictions")
   const tCommon = useTranslations("Common")
 
-  const [fictions] = useState<FictionWithMedia[]>(initialFictions)
-  const [locationCountMap] = useState<Map<string, number>>(
+  const fictions = initialFictions
+  const locationCountMap = useMemo(
     () => new Map(Object.entries(initialPlaceCounts ?? {}).map(([id, c]) => [id, Number(c)])),
+    [initialPlaceCounts],
   )
 
   const [likeCountById, setLikeCountById] = useState<Record<string, number>>(initialLikeCounts ?? {})
