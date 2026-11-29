@@ -1,4 +1,8 @@
 import assert from "node:assert/strict"
+import { EventEmitter } from "node:events"
+import type { ClientRequest, IncomingMessage } from "node:http"
+import https from "node:https"
+import { Readable } from "node:stream"
 import type { City } from "../src/cities/domain/city.entity"
 import type { CitiesRepositoryPort } from "../src/cities/domain/city.repository"
 import type { FictionWithMedia } from "../src/fictions/domain/fiction.entity"
@@ -410,6 +414,37 @@ async function testRepoSkipDoesNotAttachImage() {
   assert.equal(calls.uploads, 0)
 }
 
+async function testImageDownloadSendsUserAgent() {
+  const original = https.request
+  let userAgent: string | undefined
+  https.request = ((options: https.RequestOptions, callback: (response: IncomingMessage) => void) => {
+    const headers = options.headers as Record<string, string | string[] | undefined> | undefined
+    const value = headers?.["User-Agent"] ?? headers?.["user-agent"]
+    userAgent = Array.isArray(value) ? value[0] : value?.toString()
+    const req = new EventEmitter() as ClientRequest
+    req.end = () => {
+      const incoming = Object.assign(Readable.from([Buffer.from([0xff, 0xd8, 0xff, 0x00])]), {
+        statusCode: 200,
+        headers: {},
+      })
+      callback(incoming as IncomingMessage)
+      return req
+    }
+    return req
+  }) as typeof https.request
+  try {
+    const file = await downloadRemoteImageFile(
+      "https://upload.wikimedia.org/wikipedia/commons/a/a0/Lincoln.jpg",
+      "lincoln.jpg",
+      async () => [{ address: "8.8.8.8", family: 4 }],
+    )
+    assert.equal(userAgent, "fiktionmaps/1.0 (https://fiktions.com)")
+    assert.ok(file)
+  } finally {
+    https.request = original
+  }
+}
+
 function testImageGuards() {
   assert.equal(imageFormatFromBytes(Buffer.from([0xff, 0xd8, 0xff, 0x00])), "image/jpeg")
   assert.equal(imageFormatFromBytes(Buffer.from("not-an-image")), null)
@@ -458,6 +493,7 @@ async function testPinnedImageConnection() {
 async function main() {
   testAssessment()
   testImageGuards()
+  await testImageDownloadSendsUserAgent()
   await testCityResolutionOrder()
   await testImportCreatesThenSkips()
   await testUnverifiedPlaceDoesNotWrite()

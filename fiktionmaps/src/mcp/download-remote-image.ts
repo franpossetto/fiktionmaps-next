@@ -7,6 +7,7 @@ import { Readable } from "node:stream"
 const TIMEOUT_MS = 15_000
 const MAX_BYTES = 10 * 1024 * 1024
 const MAX_REDIRECTS = 3
+const IMAGE_USER_AGENT = "fiktionmaps/1.0 (https://fiktions.com)"
 
 type ImageType = "image/jpeg" | "image/png" | "image/webp" | "image/gif"
 
@@ -112,7 +113,11 @@ function fetchPinned(target: CheckedUrl): Promise<Response> {
         method: "GET",
         path: `${target.url.pathname}${target.url.search}`,
         servername: isIP(hostname) ? undefined : hostname,
-        headers: { host: target.url.host, accept: "image/*,*/*;q=0.8" },
+        headers: {
+          host: target.url.host,
+          accept: "image/*,*/*;q=0.8",
+          "User-Agent": IMAGE_USER_AGENT,
+        },
         setHost: false,
         lookup: pinConnectionLookup(target.address),
         signal: AbortSignal.timeout(TIMEOUT_MS),
