@@ -1621,7 +1621,6 @@ export type Database = {
         Args: {
           p_tmdb_id: string
           p_imdb_id: string | null
-          p_admin_user_id: string
           p_data: Json
         }
         Returns: Json

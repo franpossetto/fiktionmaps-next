@@ -8,6 +8,7 @@ import { searchPublicCatalogUseCase } from "../src/places/application/search-pub
 import type { PublicCatalogPlaceMatch } from "../src/places/domain/public-catalog-search"
 import { listPublicScenesUseCase } from "../src/scenes/application/list-public-scenes.usecase"
 import type { Scene } from "../src/scenes/domain/scene.entity"
+import { createClient } from "@supabase/supabase-js"
 import { CATALOG_TOOL_NAMES, createCatalogMcpServer } from "../src/mcp/register-catalog-tools"
 
 function fiction(overrides: Partial<Fiction> = {}): Fiction {
@@ -224,7 +225,8 @@ async function testScenesRequireApprovedActiveFiction() {
 async function testRegisteredToolsIncludeCatalogAndTmdb() {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   const server = createCatalogMcpServer({
-    request: new Request("http://localhost/api/mcp"),
+    supabase: createClient("https://example.com", "public-anon-key", { auth: { persistSession: false, autoRefreshToken: false } }),
+    userId: "00000000-0000-4000-8000-000000000001",
   })
   await server.connect(serverTransport)
   const client = new Client({ name: "verify-catalog-mcp", version: "0.0.0" })

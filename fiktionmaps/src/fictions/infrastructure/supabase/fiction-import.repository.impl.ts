@@ -14,11 +14,10 @@ export function createFictionImportSupabaseAdapter(
       const { data, error } = await supabase.rpc("import_tmdb_movie", {
         p_tmdb_id: String(input.tmdbId),
         p_imdb_id: input.imdbId,
-        p_admin_user_id: input.adminUserId,
         p_data: input.data,
       })
       if (error?.code === "PGRST202") {
-        throw new Error("TMDB import requires migration 081_import_tmdb_movie.sql in Supabase")
+        throw new Error("TMDB import requires migration 082_import_tmdb_movie_as_user.sql in Supabase")
       }
       if (error) throw new Error(error.message)
       return fictionImportResultSchema.parse(data)

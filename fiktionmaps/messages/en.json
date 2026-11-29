@@ -3,15 +3,15 @@
     "title": "Connect to FiktionMaps",
     "account": "FiktionMaps account: {email}",
     "client": "Application",
-    "destination": "Return destination",
-    "scopes": "Requested identity scopes",
-    "permission": "This connection can import TMDB movies and publish them in FiktionMaps on your behalf while you are an administrator. It does not grant permission for other administrative operations.",
-    "publicReads": "Catalog searches do not need a connection. You can revoke this connection at any time.",
-    "approve": "Allow imports",
+    "destination": "Returns to",
+    "scopes": "Requested access",
+    "permission": "This app will use your FiktionMaps account to read the catalog and import movies.",
+    "approve": "Allow",
     "deny": "Deny",
-    "disabled": "OAuth connections are not enabled yet. Public catalog searches remain available.",
-    "forbidden": "Only FiktionMaps administrators can authorize movie imports. You can still search the public catalog without connecting.",
-    "invalid": "This authorization request is unavailable, expired or not permitted. Start a new connection from your assistant."
+    "invalid": "This authorization request is unavailable or expired. Start a new connection from your assistant.",
+    "backTitle": "Return to the app",
+    "backBody": "Open this link in the same browser where you started the connection.",
+    "backLink": "Continue"
   },
   "Common": {
     "loading": "Loading...",
