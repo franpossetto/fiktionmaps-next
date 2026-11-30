@@ -4,17 +4,19 @@
 
 Endpoint: `/api/mcp`, transporte Streamable HTTP, runtime Node.js.
 
-- `preview_tmdb_movies({ query, limit? })`: búsqueda pública de hasta 20 películas
-  en TMDB. Devuelve título, año, resumen, portada, `backdropUrl` (o null), `importable`, `validationError`
-  y coincidencia con un vínculo TMDB visible. No escribe datos. `alreadyInCatalog`
-  es orientativo: la comprobación definitiva de IMDb y fichas inactivas sucede
-  durante la importación. Actualmente `importable` valida el año; la importación
-  valida el detalle completo antes de escribir.
-- `import_tmdb_movies({ tmdbIds })`: hasta 20 IDs elegidos del preview y confirmados
-  por el usuario. Corre con la sesión OAuth de quien conectó el asistente. La función
-  SQL publica solo si esa sesión es admin (`is_admin_profile()`). Devuelve `created`,
-  `skipped` o `error` por película, más conteos de resultados. `success: false` indica
-  que uno o más ítems fallaron; pueden existir otros creados.
+- `preview_tmdb_movies({ query, limit?, type? })`: búsqueda pública de hasta 20 títulos
+  en TMDB. `type` es `"movie"` (default) o `"tv"`. Devuelve título, año, resumen, portada,
+  `backdropUrl` (o null), `importable`, `validationError` y coincidencia con un vínculo
+  TMDB visible (`tmdb` o `tmdb_tv`). No escribe datos. `alreadyInCatalog` es orientativo:
+  la comprobación definitiva de IMDb y fichas inactivas sucede durante la importación.
+  Actualmente `importable` valida el año; la importación valida el detalle completo antes
+  de escribir.
+- `import_tmdb_movies({ tmdbIds, type? })`: hasta 20 IDs elegidos del preview y confirmados
+  por el usuario, con el mismo `type` que el preview. Corre con la sesión OAuth de quien
+  conectó el asistente. La función SQL publica solo si esa sesión es admin
+  (`is_admin_profile()`). Devuelve `created`, `skipped` o `error` por título, más conteos
+  de resultados. `success: false` indica que uno o más ítems fallaron; pueden existir
+  otros creados.
 
 ## Autorización
 
@@ -37,28 +39,29 @@ a una API de IMDb.
 ## Persistencia
 
 `importTmdbMoviesUseCase` valida datos y llama a `FictionImportRepositoryPort`.
-El adaptador Supabase ejecuta `import_tmdb_movie`. La migración `081` crea la
-función y la `082` la pasa a la sesión del usuario; las dos tienen que estar
-aplicadas.
+El adaptador Supabase ejecuta `import_tmdb_movie`. La migración `084` generaliza
+películas (`movie` / provider `tmdb`) y series (`tv-series` / provider `tmdb_tv`);
+requiere las previas `081`/`082` aplicadas.
 
 - Una transacción resuelve IDs TMDB/IMDb o crea la ficción y ambos vínculos.
   Incluye fichas inactivas y no publicadas. IDs que apuntan a distintas ficciones
-  producen un error; no se fusionan ni reemplazan silenciosamente.
-- Una coincidencia IMDb existente recibe el vínculo TMDB si falta. Su estado,
-  actividad y contenido se conservan. No se devuelve URL pública si no está publicada.
+  producen un error; no se fusionan ni reemplazan silenciosamente. El mismo número
+  TMDB puede existir como película y serie porque usan providers distintos.
+- Una coincidencia IMDb existente recibe el vínculo TMDB (`tmdb` o `tmdb_tv`) si
+  falta. Su estado, actividad y contenido se conservan. No se devuelve URL pública
+  si no está publicada.
 - Locks transaccionales coordinan llamadas simultáneas del importador; las
   restricciones UNIQUE también protegen frente a conflictos con otros escritores.
-  Si una inserción falla, se revierte la operación completa de esa película.
+  Si una inserción falla, se revierte la operación completa de ese título.
 - La función corre como el usuario conectado (`authenticated`) y exige
   `is_admin_profile()`. `created_by` es `auth.uid()`. Publica la ficha nueva dentro
-  de la transacción.
+  de la transacción. En series, `duration_sec` queda vacío.
 - Después se registra la contribución, se descargan la portada y el backdrop
-  (archivo con rol `banner`) y se vinculan los directores. Cada director se
-  reutiliza o se crea en `persons` por nombre y queda en `fiction_persons` con
-  rol `director`, una fila por persona. `fictions.author` queda con el primero.
+  (archivo con rol `banner`) y se vinculan créditos primarios: directores (películas)
+  o creators (series) en `fiction_persons`. `fictions.author` queda con el primero.
   Fallos en estas etapas devuelven `created` con `warnings` y el ID persistido;
-  no presentan la ficción guardada como si no existiera. Sin backdrop o sin
-  director, la ficha se crea igual y solo hay aviso si el paso falló.
+  no presentan la ficción guardada como si no existiera. Sin backdrop o sin crédito,
+  la ficha se crea igual y solo hay aviso si el paso falló.
 - Repetir la importación devuelve `skipped` y no duplica contribuciones, imágenes
   ni créditos. Los warnings requieren completar/revisar esos datos desde
   el flujo administrativo existente. Una interrupción tras confirmar la transacción
@@ -109,11 +112,13 @@ Abrir la URL impresa por Inspector. Elegir **Streamable HTTP** y conectar a
    cinco herramientas del catálogo, las dos de TMDB y las dos de lugares
    (`preview_fiction_places`, `import_fiction_places`). El contrato de lugares está en
    [`mcp-place-imports.md`](./mcp-place-imports.md).
-3. Llamar `preview_tmdb_movies` con `{"query":"Harry Potter","limit":3}`.
+3. Llamar `preview_tmdb_movies` con `{"query":"Harry Potter","limit":3}` y, para
+   series, `{"query":"Fargo","limit":3,"type":"tv"}`.
    Esto prueba Inspector → nuestro MCP → API TMDB + lectura del catálogo.
-4. Con esa sesión de un usuario admin y las migraciones `081` y `082` aplicadas,
-   importar un ID elegido del preview. Revisar ficha, portada, banner, director y warnings.
-   Repetir debe devolver `skipped`.
+4. Con esa sesión de un usuario admin y las migraciones `081`, `082` y `084`
+   aplicadas, importar un ID elegido del preview (mismo `type`). Revisar ficha,
+   portada, banner, crédito primario (director/creator) y warnings. Repetir debe
+   devolver `skipped`.
 
 **Entorno del repositorio:** Next local está conectado a Supabase de producción.
 El paso 4 publica datos reales si se usan esas credenciales. Para verificar

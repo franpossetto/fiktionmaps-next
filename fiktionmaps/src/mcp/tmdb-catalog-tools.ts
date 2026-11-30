@@ -20,6 +20,11 @@ import type { CatalogMcpContext } from "@/src/mcp/register-catalog-tools"
 const PREVIEW_TMDB_MOVIES_TOOL = "preview_tmdb_movies"
 const IMPORT_TMDB_MOVIES_TOOL = "import_tmdb_movies"
 
+const tmdbMediaTypeSchema = z
+  .enum(["movie", "tv"])
+  .optional()
+  .describe('TMDB media kind: "movie" (default) or "tv" for series')
+
 const fictionExternalIdsRepoPublic = createFictionExternalIdsSupabaseAdapter(
   async () => createAnonymousClient(),
 )
@@ -31,16 +36,16 @@ export function registerTmdbCatalogTools(
   server.registerTool(
     PREVIEW_TMDB_MOVIES_TOOL,
     {
-      title: "Preview TMDB movies",
+      title: "Preview TMDB titles",
       description:
-        "Search TMDB for movies to import. Returns title, year, overview, poster, backdropUrl and import eligibility. alreadyInCatalog checks visible TMDB links only; import also checks IMDb and inactive fictions. Does not create anything. After the user confirms, call import_tmdb_movies with the chosen tmdbIds.",
+        "Search TMDB for movies or TV series to import. Pass type \"tv\" for series (default movie). Returns title, year, overview, poster, backdropUrl and import eligibility. alreadyInCatalog checks visible TMDB links only; import also checks IMDb and inactive fictions. Does not create anything. After the user confirms, call import_tmdb_movies with the chosen tmdbIds and the same type.",
       annotations: { readOnlyHint: true },
       inputSchema: {
         query: z
           .string()
           .trim()
           .min(1)
-          .describe("Movie or franchise search text, for example Harry Potter"),
+          .describe("Title or franchise search text, for example Harry Potter or Fargo"),
         limit: z
           .number()
           .int()
@@ -48,9 +53,11 @@ export function registerTmdbCatalogTools(
           .max(20)
           .optional()
           .describe("Max candidates to return (default 20)"),
+        type: tmdbMediaTypeSchema,
       },
     },
-    async ({ query, limit }) => {
+    async ({ query, limit, type }) => {
+      const mediaType = type ?? "movie"
       const candidates = await previewTmdbMoviesUseCase(
         query,
         {
@@ -58,10 +65,12 @@ export function registerTmdbCatalogTools(
           fictionExternalIds: fictionExternalIdsRepoPublic,
         },
         limit ?? 20,
+        mediaType,
       )
 
       return catalogToolResult({
         query,
+        type: mediaType,
         count: candidates.length,
         candidates: candidates.map((c) => ({
           tmdbId: c.tmdbId,
@@ -82,19 +91,21 @@ export function registerTmdbCatalogTools(
   server.registerTool(
     IMPORT_TMDB_MOVIES_TOOL,
     {
-      title: "Import TMDB movies",
+      title: "Import TMDB titles",
       description:
-        "Create published fictions from confirmed TMDB movie ids. Requires an authorized administrator connection. Resolves TMDB/IMDb duplicates including inactive fictions without reactivating them. Saves the poster as cover and the backdrop as banner, and links each TMDB director as a person. Cover, banner, director, or contribution failures return created with warnings; retrying skips the saved fiction. Call preview_tmdb_movies first and only pass tmdbIds the user confirmed.",
+        "Create published fictions from confirmed TMDB ids. Pass type \"tv\" for series (default movie); use the same type as preview_tmdb_movies. Requires an authorized administrator connection. Resolves TMDB/IMDb duplicates including inactive fictions without reactivating them. TV series are stored under provider tmdb_tv so they never collide with a movie of the same numeric id. Saves the poster as cover and the backdrop as banner, and links directors (movies) or creators (series). Cover, banner, credit, or contribution failures return created with warnings; retrying skips the saved fiction. Call preview_tmdb_movies first and only pass tmdbIds the user confirmed.",
       annotations: { readOnlyHint: false, destructiveHint: false },
       inputSchema: {
         tmdbIds: z
           .array(z.number().int().positive())
           .min(1)
           .max(20)
-          .describe("TMDB movie ids confirmed by the user from preview_tmdb_movies"),
+          .describe("TMDB ids confirmed by the user from preview_tmdb_movies"),
+        type: tmdbMediaTypeSchema,
       },
     },
-    async ({ tmdbIds }) => {
+    async ({ tmdbIds, type }) => {
+      const mediaType = type ?? "movie"
       const getSession = async () => ctx.supabase
       const fictionImportRepo = createFictionImportSupabaseAdapter(getSession)
       const contributionsRepo = createContributionsSupabaseAdapter(getSession)
@@ -124,7 +135,7 @@ export function registerTmdbCatalogTools(
             throw new Error(uploaded.error)
           }
         },
-      })
+      }, mediaType)
 
       const created = results.filter((r) => r.status === "created")
       if (created.length > 0) {
@@ -138,11 +149,13 @@ export function registerTmdbCatalogTools(
       console.info("[mcp] import completed", {
         userId: ctx.userId,
         tool: IMPORT_TMDB_MOVIES_TOOL,
+        type: mediaType,
         imported: created.length,
         failed,
       })
       return catalogToolResult({
         success: failed === 0,
+        type: mediaType,
         imported: created.length,
         skipped: results.filter((r) => r.status === "skipped").length,
         failed,

@@ -1,6 +1,8 @@
 export const FICTION_EXTERNAL_ID_PROVIDER = {
   IMDB: "imdb",
   TMDB: "tmdb",
+  /** TMDB TV ids — separate from movies; the same number can exist in both catalogs. */
+  TMDB_TV: "tmdb_tv",
 } as const
 
 export type FictionExternalIdProvider =

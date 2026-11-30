@@ -1,4 +1,7 @@
-/** Search hit from TMDB movie search (list payload). */
+/** TMDB catalog media kind used by search/import tools. */
+export type TmdbMediaType = "movie" | "tv"
+
+/** Search hit from TMDB movie or TV search (list payload). */
 export type TmdbMovieSearchHit = {
   tmdbId: number
   title: string
@@ -32,4 +35,23 @@ export type TmdbMovieDetails = {
   backdropUrl: string | null
   /** Crew with job Director, in credit order, one entry per name. */
   directors: string[]
+}
+
+/** Full TV series details used to create a fiction. */
+export type TmdbTvDetails = {
+  tmdbId: number
+  title: string
+  originalTitle: string
+  overview: string
+  firstAirDate: string | null
+  year: number | null
+  originalLanguage: string | null
+  genres: string[]
+  imdbId: string | null
+  posterPath: string | null
+  posterUrl: string | null
+  backdropPath: string | null
+  backdropUrl: string | null
+  /** `created_by` names, in credit order, one entry per name. */
+  creators: string[]
 }
