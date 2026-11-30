@@ -1,47 +1,46 @@
-# MCP: carga de lugares investigados
+# MCP: researched place import
 
-## Flujo y herramientas
+## Flow and tools
 
-El asistente busca en la web y manda el lugar ya armado. El import no publica:
-deja el lugar `pending` e inactivo y una contribución con origen `mcp` para
-revisarla en `/contributions`.
+The assistant researches on the web and sends a fully formed place. Import does
+not publish: the place stays `pending` and inactive, with an `mcp` contribution
+for review in `/contributions`.
 
-- `preview_fiction_places({ fictionSlug, places })`: hasta 20 lugares de una
-  ficción publicada. No escribe. Geocodifica `locationQuery` (Mapbox y, si falla,
-  Google). El lugar es importable solo si las coordenadas caen a 500 m o menos
-  y no son `0,0`. Un lugar pendiente o aprobado de esa ficción a menos de 100 m
-  es duplicado. Uno rechazado no ocupa el punto. Otra ficción a menos de 100 m,
-  o un punto a más de 100 km del centro de una ciudad existente, es un aviso.
-- `import_fiction_places({ fictionSlug, places })`: los lugares confirmados.
-  Vuelve a verificar. Exige admin. La función SQL guarda en una transacción la
-  ciudad si falta, la ubicación, el Street View, el lugar pendiente y la
-  contribución. Si algo de eso falla, no queda nada. La foto no bloquea la
-  respuesta: con `imageUrl` el resultado lleva `image: "pending"` y el encode
-  AVIF (xs/sm/lg/xl, effort 9) corre después vía `after()` con
-  `maxDuration = 300`. Sin URL, `image: "none"`.
-- `attach_place_image({ placeSlug, imageUrl })`: reintenta o reemplaza la foto
-  de un lugar existente (también pendientes). Misma descarga y encode en
-  segundo plano; responde `image: "pending"`.
+- `preview_fiction_places({ fictionSlug, places })`: up to 20 places for one
+  published fiction. Read-only. Geocodes `locationQuery` (Mapbox, then Google on
+  failure). A place is importable only when coordinates are within 500 m and are
+  not `0,0`. A pending or approved place of that fiction within 100 m is a
+  duplicate. A rejected place does not block the point. Another fiction within
+  100 m, or a point more than 100 km from an existing city center, is a warning.
+- `import_fiction_places({ fictionSlug, places })`: confirmed places. Verifies
+  again. Requires admin. The SQL function transactionally saves the city if
+  missing, location, Street View, pending place, and contribution. If any of
+  that fails, nothing is kept. The photo does not block the response: with
+  `imageUrl`, the result has `image: "pending"` and AVIF encode (xs/sm/lg/xl,
+  effort 9) runs afterward via `after()` with `maxDuration = 300`. Without a
+  URL, `image: "none"`.
+- `attach_place_image({ fictionSlug, placeSlug, imageUrl })`: retry or replace
+  the photo of an existing place (including pending). Place slugs are unique per
+  fiction, not globally. Same download and background encode; returns
+  `image: "pending"`.
 
-La descarga de imagen es solo https, sin hosts privados, con tope de redirects
-y de 10 MB, y lado corto de al menos 800 px. Si falla en segundo plano, el
-lugar queda sin imagen; Remy lo ve con `get_place` o reintenta con
-`attach_place_image`.
+Image download is https only, no private hosts, with redirect and 10 MB caps,
+and a short side of at least 800 px. If background work fails, the place has no
+image; check later with `get_place` or retry with `attach_place_image`.
 
-El proveedor de la ubicación es el que respondió (`mapbox` o `google`). El nombre
-tiene tope de 80 caracteres. El heading de Street View es mayor o igual a 0 y
-menor que 360.
+The location provider is whichever answered (`mapbox` or `google`). Names cap
+at 80 characters. Street View heading is >= 0 and < 360.
 
-## Persistencia
+## Persistence
 
-Hace falta la migración `083`. Crea `import_fiction_place` en pendiente y
-admite `origin = 'mcp'`.
+Migration `083` is required. It creates pending `import_fiction_place` and
+allows `origin = 'mcp'`.
 
-La ciudad nueva queda pública aunque después se rechace el lugar: las ciudades
-no tienen borrador. Repetir el import de un lugar pendiente devuelve `skipped`
-y no crea otra contribución.
+A newly created city stays public even if the place is later rejected: cities
+have no draft state. Re-importing a pending place returns `skipped` and does
+not create another contribution.
 
-## Verificación automatizada
+## Automated checks
 
 ```sh
 npx --no-install tsc --noEmit --incremental false
@@ -49,5 +48,5 @@ npx --yes --package tsx@4.23.15 tsx scripts/verify-place-import.ts
 npx --yes --package tsx@4.23.15 tsx scripts/verify-catalog-mcp.ts
 ```
 
-Hay que aplicar `083` en Supabase antes de importar de verdad. El script no
-ejecuta la migración.
+Apply `083` in Supabase before a real import. The script does not run the
+migration.

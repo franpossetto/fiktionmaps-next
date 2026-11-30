@@ -162,9 +162,14 @@ export function registerPlaceImportTools(server: McpServer, ctx: CatalogMcpConte
       title: "Attach place image",
       annotations: { readOnlyHint: false, destructiveHint: false },
       description:
-        "Attach or replace the avatar image of an existing place (including pending imports) by placeSlug. Requires an authorized administrator. Downloads an https image of at least 800px on its short side and encodes AVIF variants after the response. Returns image: \"pending\" immediately. Use when import left a place without an image, or to retry a failed background upload.",
+        "Attach or replace the avatar image of an existing place (including pending imports). Identify the place by fictionSlug + placeSlug (slugs are unique per fiction). Requires an authorized administrator. Downloads an https image of at least 800px on its short side and encodes AVIF variants after the response. Returns image: \"pending\" immediately. Use when import left a place without an image, or to retry a failed background upload.",
       inputSchema: {
-        placeSlug: z.string().trim().min(1).describe("Place slug from import_fiction_places or the catalog"),
+        fictionSlug: z
+          .string()
+          .trim()
+          .min(1)
+          .describe("Fiction slug from import_fiction_places or the catalog"),
+        placeSlug: z.string().trim().min(1).describe("Place slug within that fiction"),
         imageUrl: z
           .string()
           .trim()
@@ -172,9 +177,10 @@ export function registerPlaceImportTools(server: McpServer, ctx: CatalogMcpConte
           .describe("https URL of the source image (short side at least 800px)"),
       },
     },
-    async ({ placeSlug, imageUrl }) => {
+    async ({ fictionSlug, placeSlug, imageUrl }) => {
       const imageJobs: PlaceImageJob[] = []
-      const result = await attachPlaceImageUseCase({ placeSlug, imageUrl }, ctx.userId, {
+      const result = await attachPlaceImageUseCase({ fictionSlug, placeSlug, imageUrl }, ctx.userId, {
+        fictions: createFictionsSupabaseAdapter(getSession),
         places: createPlaceImportSupabaseAdapter(getSession),
         schedulePlaceImage: (job) => {
           imageJobs.push(job)
@@ -187,6 +193,7 @@ export function registerPlaceImportTools(server: McpServer, ctx: CatalogMcpConte
         userId: ctx.userId,
         tool: ATTACH_PLACE_IMAGE_TOOL,
         placeId: result.placeId,
+        fictionSlug: result.fictionSlug,
         placeSlug: result.placeSlug,
       })
 

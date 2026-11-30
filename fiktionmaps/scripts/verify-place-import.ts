@@ -214,7 +214,7 @@ function harness(options?: { geocode?: GeocodedPlaceLocation | null; imageFails?
   const calls = { imports: 0, contributions: 0, uploads: 0, cities: 0 }
   const points: Awaited<ReturnType<PlaceImportRepositoryPort["listFictionPlacePoints"]>> = []
   const cities = new Map<string, City>()
-  const saved = new Map<string, { id: string; slug: string; name: string }>()
+  const saved = new Map<string, { id: string; fictionId: string; slug: string; name: string }>()
   const imageJobs: Array<{ placeId: string; placeSlug: string; imageUrl: string }> = []
 
   const cityRepo = {
@@ -253,11 +253,13 @@ function harness(options?: { geocode?: GeocodedPlaceLocation | null; imageFails?
     async listCityPlacePoints() {
       return []
     },
-    async findBySlug(slug) {
-      const found = [...saved.values()].find((place) => place.slug === slug)
+    async findByFictionIdAndSlug(fictionId, slug) {
+      const found = [...saved.values()].find(
+        (place) => place.fictionId === fictionId && place.slug === slug,
+      )
       return found ? { id: found.id, slug: found.slug, name: found.name } : null
     },
-    async importPlace({ data }) {
+    async importPlace({ fictionId, data }) {
       calls.imports += 1
       if (!data.city_id) calls.cities += 1
       if (options?.repoSkips) {
@@ -275,11 +277,12 @@ function harness(options?: { geocode?: GeocodedPlaceLocation | null; imageFails?
         }
       }
       const id = `00000000-0000-4000-8000-0000000000${calls.imports}${calls.imports}`
-      const slug = saved.has(data.slug) ? `${data.slug}-2` : data.slug
-      saved.set(slug, { id, slug, name: data.name })
+      const key = `${fictionId}:${data.slug}`
+      const slug = saved.has(key) ? `${data.slug}-2` : data.slug
+      saved.set(`${fictionId}:${slug}`, { id, fictionId, slug, name: data.name })
       points.push({
         id,
-        fictionId: FICTION_ID,
+        fictionId,
         name: data.name,
         slug,
         lat: data.latitude,
@@ -402,20 +405,75 @@ async function testAttachPlaceImageQueuesPending() {
   if (created.status !== "created") throw new Error("Expected created")
 
   const attached = await attachPlaceImageUseCase(
-    { placeSlug: created.placeSlug, imageUrl: "https://example.com/leavesden.jpg" },
+    {
+      fictionSlug: "inception",
+      placeSlug: created.placeSlug,
+      imageUrl: "https://example.com/leavesden.jpg",
+    },
     ADMIN_ID,
     {
+      fictions: deps.fictions,
       places: deps.places,
       schedulePlaceImage: deps.schedulePlaceImage,
     },
   )
   assert.equal(attached.image, "pending")
   assert.equal(attached.placeSlug, created.placeSlug)
+  assert.equal(attached.fictionSlug, "inception")
   assert.equal(imageJobs.length, 1)
   assert.equal(calls.uploads, 0)
 
   await runDeferredImages()
   assert.equal(calls.uploads, 1)
+}
+
+async function testAttachDisambiguatesSharedSlugAcrossFictions() {
+  const { deps, imageJobs } = harness()
+  const [created] = await importFictionPlacesUseCase(
+    { fictionSlug: "inception", places: [placeInput({ imageUrl: null })] },
+    ADMIN_ID,
+    deps,
+  )
+  assert.equal(created.status, "created")
+  if (created.status !== "created") throw new Error("Expected created")
+
+  // Same place slug under another fiction id must not steal the inception row.
+  await deps.places.importPlace({
+    fictionId: "00000000-0000-4000-8000-000000000099",
+    data: {
+      slug: created.placeSlug,
+      name: "Other Empire",
+      description: "Same slug, other fiction",
+      relation_kind: "filmed",
+      shoot_environment: null,
+      city_id: "00000000-0000-4000-8000-0000000000c2",
+      city_name: null,
+      city_country: null,
+      city_slug: null,
+      location_name: "Empire State Building",
+      formatted_address: "20 W 34th St",
+      latitude: EMPIRE.lat,
+      longitude: EMPIRE.lng,
+      provider: "mapbox",
+      street_view: null,
+    },
+  })
+
+  const attached = await attachPlaceImageUseCase(
+    {
+      fictionSlug: "inception",
+      placeSlug: created.placeSlug,
+      imageUrl: "https://example.com/empire.jpg",
+    },
+    ADMIN_ID,
+    {
+      fictions: deps.fictions,
+      places: deps.places,
+      schedulePlaceImage: deps.schedulePlaceImage,
+    },
+  )
+  assert.equal(attached.placeId, created.placeId)
+  assert.equal(imageJobs[0]?.placeId, created.placeId)
 }
 
 async function testUnverifiedPlaceDoesNotWrite() {
@@ -575,6 +633,7 @@ async function main() {
   await testImportDefersImageWithAfter()
   await testImportWithoutImageIsNone()
   await testAttachPlaceImageQueuesPending()
+  await testAttachDisambiguatesSharedSlugAcrossFictions()
   await testUnverifiedPlaceDoesNotWrite()
   await testUnpublishedFiction()
   await testNonAdminDoesNotWrite()

@@ -45,10 +45,10 @@ export interface PlaceImportRepositoryPort {
   /** Located places in a city, any fiction, including rows this session can read. */
   listCityPlacePoints(cityId: string): Promise<FictionPlacePoint[]>
   /**
-   * Resolve a place by slug for admin image attach, including pending rows.
-   * Rejects when more than one place shares the slug.
+   * Resolve a place by fiction + slug for admin image attach, including pending rows.
+   * Slugs are unique per fiction, not globally.
    */
-  findBySlug(slug: string): Promise<PlaceImportLookup | null>
+  findByFictionIdAndSlug(fictionId: string, slug: string): Promise<PlaceImportLookup | null>
   /**
    * Lock the fiction, skip a pending or approved place within 100m, or create the
    * city, location, street view, pending place and mcp contribution together.

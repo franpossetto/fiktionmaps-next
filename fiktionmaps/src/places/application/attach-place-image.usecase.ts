@@ -1,8 +1,10 @@
 import { z } from "zod"
+import type { FictionsRepositoryPort } from "@/src/fictions/domain/fiction.repository"
 import type { PlaceImageJob } from "@/src/places/application/import-fiction-places.usecase"
 import type { PlaceImportRepositoryPort } from "@/src/places/domain/place-import.repository"
 
 const attachPlaceImageSchema = z.object({
+  fictionSlug: z.string().trim().min(1).max(200),
   placeSlug: z.string().trim().min(1).max(200),
   imageUrl: z
     .string()
@@ -15,12 +17,14 @@ const attachPlaceImageSchema = z.object({
 export type AttachPlaceImageResult = {
   placeId: string
   placeSlug: string
+  fictionSlug: string
   name: string
   image: "pending"
 }
 
 export type AttachPlaceImageDeps = {
-  places: Pick<PlaceImportRepositoryPort, "assertAdministrator" | "findBySlug">
+  fictions: Pick<FictionsRepositoryPort, "getBySlug">
+  places: Pick<PlaceImportRepositoryPort, "assertAdministrator" | "findByFictionIdAndSlug">
   schedulePlaceImage: (job: PlaceImageJob) => void
 }
 
@@ -30,10 +34,13 @@ export async function attachPlaceImageUseCase(
   deps: AttachPlaceImageDeps,
 ): Promise<AttachPlaceImageResult> {
   const parsed = attachPlaceImageSchema.safeParse(input)
-  if (!parsed.success) throw new Error("Provide placeSlug and an https imageUrl")
+  if (!parsed.success) throw new Error("Provide fictionSlug, placeSlug, and an https imageUrl")
 
   await deps.places.assertAdministrator()
-  const place = await deps.places.findBySlug(parsed.data.placeSlug)
+  const fiction = await deps.fictions.getBySlug(parsed.data.fictionSlug)
+  if (!fiction) throw new Error("Fiction not found")
+
+  const place = await deps.places.findByFictionIdAndSlug(fiction.id, parsed.data.placeSlug)
   if (!place) throw new Error("Place not found")
 
   deps.schedulePlaceImage({
@@ -45,6 +52,7 @@ export async function attachPlaceImageUseCase(
   return {
     placeId: place.id,
     placeSlug: place.slug,
+    fictionSlug: fiction.slug,
     name: place.name,
     image: "pending",
   }
