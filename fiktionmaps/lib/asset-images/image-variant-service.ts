@@ -27,7 +27,10 @@ export interface UploadImageOptions {
   /** Variants to generate (e.g. ['sm', 'lg'] for cover; ['lg'] for banner). */
   variants: readonly ImageVariant[]
   file: File | Buffer
-  /** Optional: remove existing rows for this (entity_type, entity_id, role) before inserting. */
+  /**
+   * When true, replace existing rows for this (entity_type, entity_id, role) only
+   * after the new variants are staged. On prepare failure the current avatar is kept.
+   */
   replace?: boolean
   /** Focal point for object-position (0–100). Defaults to center. */
   focus?: ImageFocus
@@ -37,9 +40,30 @@ export interface UploadImageOptions {
   supabase?: SupabaseClient<Database>
 }
 
+function storagePathFromPublicUrl(url: string | null | undefined): string | null {
+  const pathMatch = url?.match(/\/storage\/v1\/object\/public\/[^/]+\/(.+)$/)
+  return pathMatch?.[1] ?? null
+}
+
+async function removeStoragePaths(
+  supabase: SupabaseClient<Database>,
+  paths: readonly string[],
+): Promise<void> {
+  const unique = [...new Set(paths.filter(Boolean))]
+  if (!unique.length) return
+  try {
+    await supabase.storage.from(ASSET_IMAGES_BUCKET).remove(unique)
+  } catch {
+    // Best-effort cleanup; ignore storage errors.
+  }
+}
+
 /**
  * Generates image variants, uploads to Supabase Storage, and upserts asset_images rows.
  * Call from a Server Action with the user's uploaded file.
+ *
+ * With `replace: true`, new objects are staged first; DB rows switch only after that
+ * succeeds, then old storage objects are removed. Prepare failures leave the prior avatar.
  */
 export async function uploadEntityImage(options: UploadImageOptions): Promise<
   | { success: true; urls: Record<ImageVariant, string> }
@@ -68,87 +92,102 @@ export async function uploadEntityImage(options: UploadImageOptions): Promise<
   const supabase = supabaseOverride ?? (await createClient())
   const basePath = `${entityType}/${entityId}/${role}`
 
+  let existing: { id: string; url: string; variant: string }[] = []
   if (replace) {
-    const { data: existing } = await supabase
+    const { data } = await supabase
       .from("asset_images")
-      .select("id, url")
+      .select("id, url, variant")
       .eq("entity_type", entityType)
       .eq("entity_id", entityId)
       .eq("role", role)
-    if (existing?.length) {
-      await supabase
-        .from("asset_images")
-        .delete()
-        .eq("entity_type", entityType)
-        .eq("entity_id", entityId)
-        .eq("role", role)
-      // Optionally delete old objects from storage (paths derived from url or stored path)
-      for (const row of existing) {
-        try {
-          const pathMatch = row.url?.match(/\/storage\/v1\/object\/public\/[^/]+\/(.+)$/)
-          if (pathMatch?.[1]) await supabase.storage.from(ASSET_IMAGES_BUCKET).remove([pathMatch[1]])
-        } catch {
-          // ignore
+    existing = data ?? []
+  }
+
+  const version = Date.now()
+  const stagedPaths: string[] = []
+
+  try {
+    const prepared = await Promise.all(
+      variants.map(async (variant) => {
+        const encoded = await encodeImageVariant(buffer, variant, codec)
+        const fileName =
+          variant === "xs"
+            ? `xs_${VARIANT_SIZES.xs}_${version}.${encoded.extension}`
+            : `${variant}_${version}.${encoded.extension}`
+        const storagePath = `${basePath}/${fileName}`
+
+        const { error: uploadError } = await supabase.storage
+          .from(ASSET_IMAGES_BUCKET)
+          .upload(storagePath, encoded.buffer, {
+            contentType: encoded.contentType,
+            upsert: true,
+            cacheControl: "31536000",
+          })
+
+        if (uploadError) {
+          throw new Error(`Upload failed: ${uploadError.message}`)
         }
+
+        stagedPaths.push(storagePath)
+        const { data: urlData } = supabase.storage.from(ASSET_IMAGES_BUCKET).getPublicUrl(storagePath)
+        return {
+          variant,
+          url: urlData.publicUrl,
+          insert: {
+            entity_type: entityType,
+            entity_id: entityId,
+            role,
+            variant,
+            url: urlData.publicUrl,
+            focus_x: focus.x,
+            focus_y: focus.y,
+          },
+        }
+      }),
+    )
+
+    const urls = Object.fromEntries(prepared.map((item) => [item.variant, item.url])) as Record<
+      ImageVariant,
+      string
+    >
+    const inserts = prepared.map((item) => item.insert)
+
+    if (inserts.length) {
+      const write = replace
+        ? supabase.from("asset_images").upsert(inserts, {
+            onConflict: "entity_type,entity_id,role,variant",
+          })
+        : supabase.from("asset_images").insert(inserts)
+      const { error: writeError } = await write
+      if (writeError) {
+        await removeStoragePaths(supabase, stagedPaths)
+        return { success: false, error: `Failed to save image records: ${writeError.message}` }
       }
     }
-  }
 
-  const urls: Partial<Record<ImageVariant, string>> = {}
-  const inserts: {
-    entity_type: string
-    entity_id: string
-    role: string
-    variant: string
-    url: string
-    focus_x: number
-    focus_y: number
-  }[] = []
-  const version = Date.now()
+    if (replace) {
+      const keptVariants = new Set(variants.map(String))
+      const obsoleteIds = existing.filter((row) => !keptVariants.has(row.variant)).map((row) => row.id)
+      if (obsoleteIds.length) {
+        await supabase.from("asset_images").delete().in("id", obsoleteIds)
+      }
 
-  for (const variant of variants) {
-    const encoded = await encodeImageVariant(buffer, variant, codec)
-
-    const fileName =
-      variant === "xs"
-        ? `xs_${VARIANT_SIZES.xs}_${version}.${encoded.extension}`
-        : `${variant}_${version}.${encoded.extension}`
-    const storagePath = `${basePath}/${fileName}`
-
-    const { error: uploadError } = await supabase.storage
-      .from(ASSET_IMAGES_BUCKET)
-      .upload(storagePath, encoded.buffer, {
-        contentType: encoded.contentType,
-        upsert: true,
-        cacheControl: "31536000",
-      })
-
-    if (uploadError) {
-      return { success: false, error: `Upload failed: ${uploadError.message}` }
+      const newUrls = new Set(prepared.map((item) => item.url))
+      const pathsToRemove = existing
+        .filter((row) => !newUrls.has(row.url))
+        .map((row) => storagePathFromPublicUrl(row.url))
+        .filter((path): path is string => Boolean(path))
+      await removeStoragePaths(supabase, pathsToRemove)
     }
 
-    const { data: urlData } = supabase.storage.from(ASSET_IMAGES_BUCKET).getPublicUrl(storagePath)
-    const url = urlData.publicUrl
-    urls[variant] = url
-    inserts.push({
-      entity_type: entityType,
-      entity_id: entityId,
-      role,
-      variant,
-      url,
-      focus_x: focus.x,
-      focus_y: focus.y,
-    })
-  }
-
-  if (inserts.length) {
-    const { error: insertError } = await supabase.from("asset_images").insert(inserts)
-    if (insertError) {
-      return { success: false, error: `Failed to save image records: ${insertError.message}` }
+    return { success: true, urls }
+  } catch (err) {
+    await removeStoragePaths(supabase, stagedPaths)
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : String(err),
     }
   }
-
-  return { success: true, urls: urls as Record<ImageVariant, string> }
 }
 
 /**

@@ -3,5 +3,7 @@ import type { FictionPersonRole } from "@/src/persons/domain/person.entity"
 
 /** Primary creative credit stored on `fiction_persons` and denormalized to `fictions.author`. */
 export function getFictionPrimaryCreditRole(type: Fiction["type"]): FictionPersonRole {
-  return type === "book" ? "author" : "director"
+  if (type === "book") return "author"
+  if (type === "tv-series") return "creator"
+  return "director"
 }

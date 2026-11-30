@@ -76,6 +76,19 @@ export function createPlaceImportSupabaseAdapter(
       return toPoints((data ?? []) as PlacePointRow[])
     },
 
+    async findByFictionIdAndSlug(fictionId, slug) {
+      const supabase = await getSupabase()
+      const { data, error } = await supabase
+        .from("places")
+        .select("id, slug, name")
+        .eq("fiction_id", fictionId)
+        .eq("slug", slug.trim())
+        .maybeSingle()
+      if (error) throw new Error(error.message)
+      if (!data) return null
+      return { id: data.id, slug: data.slug, name: data.name }
+    },
+
     async importPlace(input) {
       const supabase = await getSupabase()
       const { data, error } = await supabase.rpc("import_fiction_place", {

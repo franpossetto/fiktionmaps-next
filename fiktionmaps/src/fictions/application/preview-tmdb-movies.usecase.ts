@@ -1,6 +1,7 @@
 import { FICTION_EXTERNAL_ID_PROVIDER } from "@/src/fiction-external-ids/domain/fiction-external-id.entity"
 import type { FictionExternalIdsRepositoryPort } from "@/src/fiction-external-ids/domain/fiction-external-ids.repository"
 import type { TmdbPort } from "@/src/tmdb/domain/tmdb.port"
+import type { TmdbMediaType } from "@/src/tmdb/domain/tmdb.types"
 import { createFictionFormSchema } from "@/src/fictions/domain/fiction.schemas"
 
 export type PreviewTmdbMovieCandidate = {
@@ -18,29 +19,38 @@ export type PreviewTmdbMovieCandidate = {
 }
 
 export type PreviewTmdbMoviesDeps = {
-  tmdb: Pick<TmdbPort, "searchMovies">
+  tmdb: Pick<TmdbPort, "searchMovies" | "searchTv">
   fictionExternalIds: Pick<FictionExternalIdsRepositoryPort, "findActiveFictionByExternalId">
 }
 
-/** Search TMDB movies and mark ones already linked in the catalog. No writes. */
+/** Search TMDB movies or TV series and mark ones already linked in the catalog. No writes. */
 export async function previewTmdbMoviesUseCase(
   query: string,
   deps: PreviewTmdbMoviesDeps,
   limit = 20,
+  mediaType: TmdbMediaType = "movie",
 ): Promise<PreviewTmdbMovieCandidate[]> {
   const trimmed = query.trim()
   if (!trimmed) return []
 
-  const hits = await deps.tmdb.searchMovies(trimmed, limit)
+  const hits = mediaType === "tv"
+    ? await deps.tmdb.searchTv(trimmed, limit)
+    : await deps.tmdb.searchMovies(trimmed, limit)
+  const provider = mediaType === "tv"
+    ? FICTION_EXTERNAL_ID_PROVIDER.TMDB_TV
+    : FICTION_EXTERNAL_ID_PROVIDER.TMDB
+  const missingYearMessage = mediaType === "tv"
+    ? "Series is missing a first air year"
+    : "Movie is missing a release year"
   const candidates: PreviewTmdbMovieCandidate[] = []
 
   for (const hit of hits) {
     const year = hit.year === null ? null : createFictionFormSchema.shape.year.safeParse(hit.year)
     const validationError = year === null
-      ? "Movie is missing a release year"
+      ? missingYearMessage
       : year.success ? null : year.error.issues.map((issue) => issue.message).join("; ")
     const existing = await deps.fictionExternalIds.findActiveFictionByExternalId(
-      FICTION_EXTERNAL_ID_PROVIDER.TMDB,
+      provider,
       String(hit.tmdbId),
     )
     candidates.push({

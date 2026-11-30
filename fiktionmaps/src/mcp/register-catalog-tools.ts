@@ -17,6 +17,7 @@ export const CATALOG_TOOL_NAMES = [
   "import_tmdb_movies",
   "preview_fiction_places",
   "import_fiction_places",
+  "attach_place_image",
 ] as const
 
 /** The signed-in Supabase session. Tools that write use this client, so RLS applies. */

@@ -14,11 +14,12 @@ import type { FictionImportRepositoryPort } from "../src/fictions/domain/fiction
 import { createClient } from "@supabase/supabase-js"
 import { createCatalogMcpServer } from "../src/mcp/register-catalog-tools"
 import type { Person } from "../src/persons/domain/person.entity"
-import type { TmdbMovieDetails } from "../src/tmdb/domain/tmdb.types"
+import type { TmdbMovieDetails, TmdbTvDetails } from "../src/tmdb/domain/tmdb.types"
 import { TmdbProvider } from "../src/tmdb/infrastructure/tmdb.provider"
 
 const ADMIN_ID = "00000000-0000-4000-8000-000000000001"
 const FICTION_ID = "00000000-0000-4000-8000-000000000002"
+const TV_FICTION_ID = "00000000-0000-4000-8000-000000000003"
 
 function movie(overrides: Partial<TmdbMovieDetails> = {}): TmdbMovieDetails {
   return {
@@ -37,6 +38,26 @@ function movie(overrides: Partial<TmdbMovieDetails> = {}): TmdbMovieDetails {
     backdropPath: null,
     backdropUrl: null,
     directors: [],
+    ...overrides,
+  }
+}
+
+function tv(overrides: Partial<TmdbTvDetails> = {}): TmdbTvDetails {
+  return {
+    tmdbId: 60622,
+    title: "Fargo",
+    originalTitle: "Fargo",
+    overview: "A crime anthology series.",
+    firstAirDate: "2014-04-15",
+    year: 2014,
+    originalLanguage: "en",
+    genres: ["Crime", "Drama"],
+    imdbId: "tt2802850",
+    posterPath: "/cover.jpg",
+    posterUrl: "https://image.tmdb.org/t/p/w500/cover.jpg",
+    backdropPath: null,
+    backdropUrl: null,
+    creators: [],
     ...overrides,
   }
 }
@@ -69,25 +90,29 @@ function fixture() {
     lastEntries: [] as Array<{ person_id: string; role: string; sort_order?: number }>,
   }
   const personsByName = new Map<string, Person>()
-  const saved = new Map<number, ImportResult["fiction"]>()
+  const saved = new Map<string, ImportResult["fiction"]>()
   const deps: ImportTmdbMoviesDeps = {
-    tmdb: { getMovie: async (tmdbId) => movie({ tmdbId }) },
+    tmdb: {
+      getMovie: async (tmdbId) => movie({ tmdbId }),
+      getTv: async (tmdbId) => tv({ tmdbId }),
+    },
     fictionImportRepo: {
       async importMovie({ tmdbId, data }) {
         calls.imports++
-        const existing = saved.get(tmdbId)
+        const key = `${data.type}:${tmdbId}`
+        const existing = saved.get(key)
         if (existing) return { created: false, fiction: existing }
         assert.equal(data.content_language, "en")
-        assert.equal(data.original_language, "es")
+        if (data.type === "movie") assert.equal(data.original_language, "es")
         const fiction: ImportResult["fiction"] = {
-          id: FICTION_ID,
+          id: data.type === "tv-series" ? TV_FICTION_ID : FICTION_ID,
           title: data.title,
           slug: data.slug,
           year: data.year,
           active: true,
           status: "approved",
         }
-        saved.set(tmdbId, fiction)
+        saved.set(key, fiction)
         return { created: true, fiction }
       },
     },
@@ -296,10 +321,13 @@ async function testBannerAndDirectorFailuresWarn() {
 async function testPreviewIncludesBackdropUrl() {
   const wide = "https://image.tmdb.org/t/p/w780/wide.jpg"
   const deps = {
-    tmdb: { searchMovies: async () => [
-      { ...movie({ backdropUrl: wide }), popularity: 1 },
-      { ...movie({ tmdbId: 2, backdropUrl: null }), popularity: 1 },
-    ] },
+    tmdb: {
+      searchMovies: async () => [
+        { ...movie({ backdropUrl: wide }), popularity: 1 },
+        { ...movie({ tmdbId: 2, backdropUrl: null }), popularity: 1 },
+      ],
+      searchTv: async () => [],
+    },
     fictionExternalIds: { findActiveFictionByExternalId: async () => null },
   }
   const results = await previewTmdbMoviesUseCase("Wedding Crashers", deps)
@@ -374,17 +402,143 @@ async function testProviderMapsBackdropAndDirectors() {
   }
 }
 
+async function testProviderMapsTvCreatorsAndImdb() {
+  const originalFetch = globalThis.fetch
+  const token = process.env.TMDB_ACCESS_TOKEN
+  const key = process.env.TMDB_API_KEY
+  try {
+    delete process.env.TMDB_API_KEY
+    process.env.TMDB_ACCESS_TOKEN = "test-token"
+    globalThis.fetch = async (input) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url)
+      if (url.pathname === "/3/search/tv") {
+        return Response.json({
+          results: [{
+            id: 60622,
+            name: "Fargo",
+            original_name: "Fargo",
+            first_air_date: "2014-04-15",
+            overview: "Crime anthology",
+            poster_path: "/poster.jpg",
+            backdrop_path: "/wide.jpg",
+          }],
+        })
+      }
+      if (url.pathname === "/3/tv/60622") {
+        assert.equal(url.searchParams.get("append_to_response"), "credits,external_ids")
+        return Response.json({
+          id: 60622,
+          name: "Fargo",
+          original_name: "Fargo",
+          first_air_date: "2014-04-15",
+          overview: "Crime anthology",
+          poster_path: "/poster.jpg",
+          backdrop_path: "/wide.jpg",
+          created_by: [
+            { name: "Noah Hawley" },
+            { name: "  " },
+            { name: "Noah Hawley" },
+            { name: "Second Creator" },
+          ],
+          external_ids: { imdb_id: "tt2802850" },
+        })
+      }
+      if (url.pathname === "/3/tv/999") {
+        return new Response(null, { status: 404 })
+      }
+      throw new Error(`Unexpected ${url.pathname}`)
+    }
+    const provider = new TmdbProvider()
+    const hits = await provider.searchTv("Fargo")
+    assert.equal(hits[0]?.title, "Fargo")
+    assert.equal(hits[0]?.year, 2014)
+    assert.equal(hits[0]?.backdropUrl, "https://image.tmdb.org/t/p/w780/wide.jpg")
+    const details = await provider.getTv(60622)
+    assert.equal(details?.imdbId, "tt2802850")
+    assert.deepEqual(details?.creators, ["Noah Hawley", "Second Creator"])
+    assert.equal(await provider.getTv(999), null)
+  } finally {
+    globalThis.fetch = originalFetch
+    if (token === undefined) delete process.env.TMDB_ACCESS_TOKEN
+    else process.env.TMDB_ACCESS_TOKEN = token
+    if (key === undefined) delete process.env.TMDB_API_KEY
+    else process.env.TMDB_API_KEY = key
+  }
+}
+
+async function testTvImportCreatorsAndSameIdAsMovie() {
+  const { deps, calls, saved } = fixture()
+  const importCalls: Array<{ tmdbId: number; type: string; duration_sec: number | null }> = []
+  deps.fictionImportRepo.importMovie = async ({ tmdbId, data }) => {
+    importCalls.push({ tmdbId, type: data.type, duration_sec: data.duration_sec })
+    const key = `${data.type}:${tmdbId}`
+    const existing = saved.get(key)
+    if (existing) return { created: false, fiction: existing }
+    const fiction: ImportResult["fiction"] = {
+      id: data.type === "tv-series" ? TV_FICTION_ID : FICTION_ID,
+      title: data.title,
+      slug: data.slug,
+      year: data.year,
+      active: true,
+      status: "approved",
+    }
+    saved.set(key, fiction)
+    return { created: true, fiction }
+  }
+  deps.tmdb.getMovie = async () => movie({ tmdbId: 671, directors: ["David Dobkin"] })
+  deps.tmdb.getTv = async () => tv({
+    tmdbId: 671,
+    creators: ["Noah Hawley", "Noah Hawley"],
+    backdropUrl: "https://image.tmdb.org/t/p/w780/wide.jpg",
+  })
+
+  const [movieResult] = await importTmdbMoviesUseCase([671], ADMIN_ID, deps, "movie")
+  assert.equal(movieResult.status, "created")
+  if (movieResult.status !== "created") throw new Error("Expected movie created")
+  assert.equal(movieResult.fictionId, FICTION_ID)
+  assert.equal(calls.lastEntries.length, 1)
+  assert.equal(calls.lastEntries[0]?.role, "director")
+
+  const [tvResult] = await importTmdbMoviesUseCase([671], ADMIN_ID, deps, "tv")
+  assert.equal(tvResult.status, "created")
+  if (tvResult.status !== "created") throw new Error("Expected TV created")
+  assert.equal(tvResult.fictionId, TV_FICTION_ID)
+  assert.equal(tvResult.year, 2014)
+  assert.deepEqual(importCalls, [
+    { tmdbId: 671, type: "movie", duration_sec: 5400 },
+    { tmdbId: 671, type: "tv-series", duration_sec: null },
+  ])
+  assert.equal(saved.size, 2)
+  assert.equal(calls.lastEntries.length, 1)
+  assert.equal(calls.lastEntries[0]?.role, "creator")
+  assert.equal(calls.author, "Noah Hawley")
+  assert.equal(calls.roles.filter((role) => role === "banner").length, 1)
+
+  const [tvRetry] = await importTmdbMoviesUseCase([671], ADMIN_ID, deps, "tv")
+  assert.equal(tvRetry.status, "skipped")
+  assert.equal(saved.size, 2)
+}
+
 async function testPreviewValidationAndReadFailure() {
   const deps = {
-    tmdb: { searchMovies: async () => [
-      { ...movie(), popularity: 1 },
-      { ...movie({ tmdbId: 2, year: new Date().getFullYear() + 1 }), popularity: 1 },
-      { ...movie({ tmdbId: 3, year: null }), popularity: 1 },
-    ] },
+    tmdb: {
+      searchMovies: async () => [
+        { ...movie(), popularity: 1 },
+        { ...movie({ tmdbId: 2, year: new Date().getFullYear() + 1 }), popularity: 1 },
+        { ...movie({ tmdbId: 3, year: null }), popularity: 1 },
+      ],
+      searchTv: async () => [
+        { ...movie({ tmdbId: 60622, year: 2014, title: "Fargo" }), popularity: 1 },
+        { ...movie({ tmdbId: 2, year: null, title: "Missing Year" }), popularity: 1 },
+      ],
+    },
     fictionExternalIds: { findActiveFictionByExternalId: async () => null },
   }
   const results = await previewTmdbMoviesUseCase("Example", deps)
   assert.deepEqual(results.map((result) => result.importable), [true, false, false])
+  const tvResults = await previewTmdbMoviesUseCase("Fargo", deps, 20, "tv")
+  assert.deepEqual(tvResults.map((result) => result.importable), [true, false])
+  assert.equal(tvResults[1]?.validationError, "Series is missing a first air year")
   deps.fictionExternalIds.findActiveFictionByExternalId = async () => { throw new Error("Database unavailable") }
   await assert.rejects(previewTmdbMoviesUseCase("Example", deps), /Database unavailable/)
 }
@@ -406,14 +560,18 @@ async function testProviderErrors() {
     }
     globalThis.fetch = async () => new Response(null, { status: 404 })
     assert.equal(await provider.getMovie(671), null)
+    assert.equal(await provider.getTv(60622), null)
     await assert.rejects(provider.searchMovies("Example"), /HTTP 404/)
+    await assert.rejects(provider.searchTv("Example"), /HTTP 404/)
     globalThis.fetch = async () => { throw new Error("Simulated timeout") }
     await assert.rejects(provider.searchMovies("Example"), /network error or timeout/)
     globalThis.fetch = async () => Response.json({ results: [] })
     assert.deepEqual(await provider.searchMovies("Example"), [])
+    assert.deepEqual(await provider.searchTv("Example"), [])
     globalThis.fetch = async () => Response.json({})
     await assert.rejects(provider.searchMovies("Example"), /invalid search response/)
     await assert.rejects(provider.getMovie(671), /invalid movie details/)
+    await assert.rejects(provider.getTv(60622), /invalid TV details/)
   } finally {
     globalThis.fetch = originalFetch
     if (token === undefined) delete process.env.TMDB_ACCESS_TOKEN
@@ -442,13 +600,38 @@ async function testAuthenticatedMcpImportAndRouteInvalidation() {
     if (url.hostname === "api.themoviedb.org" && url.pathname === "/3/movie/671") {
       return Response.json({ id: 671, title: "Example", overview: "Description", release_date: "2001-01-01", imdb_id: "tt0241527" })
     }
+    if (url.hostname === "api.themoviedb.org" && url.pathname === "/3/tv/671") {
+      return Response.json({
+        id: 671,
+        name: "Example Series",
+        overview: "Series description",
+        first_air_date: "2014-04-15",
+        created_by: [],
+        external_ids: { imdb_id: "tt2802850" },
+      })
+    }
     assert.equal(url.hostname, "supabase.test", "Unexpected outbound request")
     if (url.pathname === "/rest/v1/rpc/import_tmdb_movie") {
       if (missingMigration) return Response.json({ code: "PGRST202", message: "Function not found" }, { status: 404 })
       const body = await request.json()
       assert.equal(body.p_tmdb_id, "671")
-      assert.equal(body.p_imdb_id, "tt0241527")
       assert.equal("p_admin_user_id" in body, false)
+      if (body.p_data?.type === "tv-series") {
+        assert.equal(body.p_imdb_id, "tt2802850")
+        assert.equal(body.p_data.duration_sec, null)
+        const tvFiction = {
+          id: TV_FICTION_ID,
+          slug: "example-series",
+          title: "Example Series",
+          year: 2014,
+          active: true,
+          status: "approved",
+        }
+        const created = !persisted
+        persisted = true
+        return Response.json({ created, fiction: tvFiction })
+      }
+      assert.equal(body.p_imdb_id, "tt0241527")
       const created = !persisted
       persisted = true
       return Response.json({ created, fiction })
@@ -493,18 +676,31 @@ async function testAuthenticatedMcpImportAndRouteInvalidation() {
         const content = result.content as Array<{ text: string }>
         const payload = JSON.parse(content[0].text)
         assert.equal(payload.success, true)
+        assert.equal(payload.type, "movie")
         assert.equal(payload.results[0].status, expectedStatus)
         assert.equal(payload.results[0].fictionId, FICTION_ID)
         if (expectedStatus === "created") assert.deepEqual(payload.results[0].warnings, [])
       }
+      persisted = false
+      const tvCreated = await client.callTool({
+        name: "import_tmdb_movies",
+        arguments: { tmdbIds: [671], type: "tv" },
+      })
+      assert.notEqual(tvCreated.isError, true, JSON.stringify(tvCreated))
+      const tvPayload = JSON.parse((tvCreated.content as Array<{ text: string }>)[0].text)
+      assert.equal(tvPayload.success, true)
+      assert.equal(tvPayload.type, "tv")
+      assert.equal(tvPayload.results[0].status, "created")
+      assert.equal(tvPayload.results[0].fictionId, TV_FICTION_ID)
+
       missingMigration = true
       const result = await client.callTool({ name: "import_tmdb_movies", arguments: { tmdbIds: [671] } })
       const payload = JSON.parse((result.content as Array<{ text: string }>)[0].text)
       assert.equal(payload.success, false)
       assert.equal(payload.failed, 1)
-      assert.match(payload.results[0].error, /082_import_tmdb_movie_as_user.sql/)
+      assert.match(payload.results[0].error, /084_import_tmdb_fiction.sql/)
     })
-    assert.equal(contributionCount, 1)
+    assert.equal(contributionCount, 2)
     assert.deepEqual(store.pendingRevalidatedTags, [
       { tag: "fictions", profile: { expire: 0 } },
       { tag: "contributions", profile: { expire: 0 } },
@@ -533,6 +729,8 @@ async function main() {
   await testBannerAndDirectorFailuresWarn()
   await testPreviewIncludesBackdropUrl()
   await testProviderMapsBackdropAndDirectors()
+  await testProviderMapsTvCreatorsAndImdb()
+  await testTvImportCreatorsAndSameIdAsMovie()
   await testPreviewValidationAndReadFailure()
   await testProviderErrors()
   await testAuthenticatedMcpImportAndRouteInvalidation()

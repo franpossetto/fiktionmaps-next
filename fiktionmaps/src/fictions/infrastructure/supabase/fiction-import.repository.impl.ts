@@ -17,7 +17,7 @@ export function createFictionImportSupabaseAdapter(
         p_data: input.data,
       })
       if (error?.code === "PGRST202") {
-        throw new Error("TMDB import requires migration 082_import_tmdb_movie_as_user.sql in Supabase")
+        throw new Error("TMDB import requires migration 084_import_tmdb_fiction.sql in Supabase")
       }
       if (error) throw new Error(error.message)
       return fictionImportResultSchema.parse(data)
