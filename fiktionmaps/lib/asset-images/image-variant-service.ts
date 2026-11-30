@@ -94,61 +94,67 @@ export async function uploadEntityImage(options: UploadImageOptions): Promise<
     }
   }
 
-  const urls: Partial<Record<ImageVariant, string>> = {}
-  const inserts: {
-    entity_type: string
-    entity_id: string
-    role: string
-    variant: string
-    url: string
-    focus_x: number
-    focus_y: number
-  }[] = []
   const version = Date.now()
 
-  for (const variant of variants) {
-    const encoded = await encodeImageVariant(buffer, variant, codec)
+  try {
+    const prepared = await Promise.all(
+      variants.map(async (variant) => {
+        const encoded = await encodeImageVariant(buffer, variant, codec)
+        const fileName =
+          variant === "xs"
+            ? `xs_${VARIANT_SIZES.xs}_${version}.${encoded.extension}`
+            : `${variant}_${version}.${encoded.extension}`
+        const storagePath = `${basePath}/${fileName}`
 
-    const fileName =
-      variant === "xs"
-        ? `xs_${VARIANT_SIZES.xs}_${version}.${encoded.extension}`
-        : `${variant}_${version}.${encoded.extension}`
-    const storagePath = `${basePath}/${fileName}`
+        const { error: uploadError } = await supabase.storage
+          .from(ASSET_IMAGES_BUCKET)
+          .upload(storagePath, encoded.buffer, {
+            contentType: encoded.contentType,
+            upsert: true,
+            cacheControl: "31536000",
+          })
 
-    const { error: uploadError } = await supabase.storage
-      .from(ASSET_IMAGES_BUCKET)
-      .upload(storagePath, encoded.buffer, {
-        contentType: encoded.contentType,
-        upsert: true,
-        cacheControl: "31536000",
-      })
+        if (uploadError) {
+          throw new Error(`Upload failed: ${uploadError.message}`)
+        }
 
-    if (uploadError) {
-      return { success: false, error: `Upload failed: ${uploadError.message}` }
+        const { data: urlData } = supabase.storage.from(ASSET_IMAGES_BUCKET).getPublicUrl(storagePath)
+        return {
+          variant,
+          url: urlData.publicUrl,
+          insert: {
+            entity_type: entityType,
+            entity_id: entityId,
+            role,
+            variant,
+            url: urlData.publicUrl,
+            focus_x: focus.x,
+            focus_y: focus.y,
+          },
+        }
+      }),
+    )
+
+    const urls = Object.fromEntries(prepared.map((item) => [item.variant, item.url])) as Record<
+      ImageVariant,
+      string
+    >
+    const inserts = prepared.map((item) => item.insert)
+
+    if (inserts.length) {
+      const { error: insertError } = await supabase.from("asset_images").insert(inserts)
+      if (insertError) {
+        return { success: false, error: `Failed to save image records: ${insertError.message}` }
+      }
     }
 
-    const { data: urlData } = supabase.storage.from(ASSET_IMAGES_BUCKET).getPublicUrl(storagePath)
-    const url = urlData.publicUrl
-    urls[variant] = url
-    inserts.push({
-      entity_type: entityType,
-      entity_id: entityId,
-      role,
-      variant,
-      url,
-      focus_x: focus.x,
-      focus_y: focus.y,
-    })
-  }
-
-  if (inserts.length) {
-    const { error: insertError } = await supabase.from("asset_images").insert(inserts)
-    if (insertError) {
-      return { success: false, error: `Failed to save image records: ${insertError.message}` }
+    return { success: true, urls }
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : String(err),
     }
   }
-
-  return { success: true, urls: urls as Record<ImageVariant, string> }
 }
 
 /**

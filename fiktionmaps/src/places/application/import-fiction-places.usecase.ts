@@ -9,7 +9,11 @@ import type { PlaceGeocoderPort } from "@/src/places/domain/place-geocoder.port"
 import { slugBaseFromPlaceName } from "@/src/places/domain/place-slug"
 import { resolveImportCity, type ImportCityMatch } from "@/src/places/application/resolve-import-city"
 
-const IMPORT_CITY_ZOOM = 12
+export type PlaceImageJob = {
+  placeId: string
+  placeSlug: string
+  imageUrl: string
+}
 
 export type ImportFictionPlaceResultItem =
   | {
@@ -21,6 +25,7 @@ export type ImportFictionPlaceResultItem =
       name: string
       contributionId: string
       published: false
+      image: "pending" | "none"
       warnings: string[]
     }
   | {
@@ -45,8 +50,8 @@ export type ImportFictionPlacesDeps = {
   cities: Pick<CitiesRepositoryPort, "findByNameAndCountry">
   places: PlaceImportRepositoryPort
   geocoder: PlaceGeocoderPort
-  downloadImageFile: (url: string, fileName: string) => Promise<File | null>
-  uploadPlaceImage: (input: { placeId: string; file: File }) => Promise<void>
+  /** Queue image work for after the response; do not await encode/upload here. */
+  schedulePlaceImage: (job: PlaceImageJob) => void
 }
 
 function cityKey(name: string, country: string): string {
@@ -236,14 +241,14 @@ export async function importFictionPlacesUseCase(
 
       const warnings = [...assessment.warnings]
       const imageUrl = place.imageUrl?.trim() || ""
+      let image: "pending" | "none" = "none"
       if (imageUrl) {
-        try {
-          const file = await deps.downloadImageFile(imageUrl, `place-${imported.place.slug}.jpg`)
-          if (!file) throw new Error("Could not download the image")
-          await deps.uploadPlaceImage({ placeId: imported.place.id, file })
-        } catch (err) {
-          warnings.push(`Place saved; image failed: ${errorMessage(err)}`)
-        }
+        deps.schedulePlaceImage({
+          placeId: imported.place.id,
+          placeSlug: imported.place.slug,
+          imageUrl,
+        })
+        image = "pending"
       }
 
       results.push({
@@ -255,6 +260,7 @@ export async function importFictionPlacesUseCase(
         name: imported.place.name,
         contributionId: imported.contributionId,
         published: false,
+        image,
         warnings,
       })
     } catch (err) {

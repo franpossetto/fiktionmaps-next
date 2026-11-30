@@ -31,6 +31,12 @@ export type ImportFictionPlaceData = {
   street_view: ImportStreetView | null
 }
 
+export type PlaceImportLookup = {
+  id: string
+  slug: string
+  name: string
+}
+
 export interface PlaceImportRepositoryPort {
   /** Rejects the import before any city or place is written. */
   assertAdministrator(): Promise<void>
@@ -38,6 +44,11 @@ export interface PlaceImportRepositoryPort {
   listFictionPlacePoints(fictionId: string): Promise<FictionPlacePoint[]>
   /** Located places in a city, any fiction, including rows this session can read. */
   listCityPlacePoints(cityId: string): Promise<FictionPlacePoint[]>
+  /**
+   * Resolve a place by slug for admin image attach, including pending rows.
+   * Rejects when more than one place shares the slug.
+   */
+  findBySlug(slug: string): Promise<PlaceImportLookup | null>
   /**
    * Lock the fiction, skip a pending or approved place within 100m, or create the
    * city, location, street view, pending place and mcp contribution together.

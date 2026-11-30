@@ -15,9 +15,18 @@ revisarla en `/contributions`.
 - `import_fiction_places({ fictionSlug, places })`: los lugares confirmados.
   Vuelve a verificar. Exige admin. La función SQL guarda en una transacción la
   ciudad si falta, la ubicación, el Street View, el lugar pendiente y la
-  contribución. Si algo de eso falla, no queda nada. La foto se baja después:
-  solo https, sin hosts privados, con tope de redirects y de 10 MB, y lado corto
-  de al menos 800 px. Si la foto falla, el lugar y la contribución quedan, con aviso.
+  contribución. Si algo de eso falla, no queda nada. La foto no bloquea la
+  respuesta: con `imageUrl` el resultado lleva `image: "pending"` y el encode
+  AVIF (xs/sm/lg/xl, effort 9) corre después vía `after()` con
+  `maxDuration = 300`. Sin URL, `image: "none"`.
+- `attach_place_image({ placeSlug, imageUrl })`: reintenta o reemplaza la foto
+  de un lugar existente (también pendientes). Misma descarga y encode en
+  segundo plano; responde `image: "pending"`.
+
+La descarga de imagen es solo https, sin hosts privados, con tope de redirects
+y de 10 MB, y lado corto de al menos 800 px. Si falla en segundo plano, el
+lugar queda sin imagen; Remy lo ve con `get_place` o reintenta con
+`attach_place_image`.
 
 El proveedor de la ubicación es el que respondió (`mapbox` o `google`). El nombre
 tiene tope de 80 caracteres. El heading de Street View es mayor o igual a 0 y

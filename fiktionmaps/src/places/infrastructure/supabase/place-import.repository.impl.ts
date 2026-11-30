@@ -76,6 +76,23 @@ export function createPlaceImportSupabaseAdapter(
       return toPoints((data ?? []) as PlacePointRow[])
     },
 
+    async findBySlug(slug) {
+      const supabase = await getSupabase()
+      const trimmed = slug.trim()
+      const { data, error } = await supabase
+        .from("places")
+        .select("id, slug, name")
+        .eq("slug", trimmed)
+        .limit(2)
+      if (error) throw new Error(error.message)
+      if (!data?.length) return null
+      if (data.length > 1) {
+        throw new Error("Multiple places share that slug")
+      }
+      const row = data[0]
+      return { id: row.id, slug: row.slug, name: row.name }
+    },
+
     async importPlace(input) {
       const supabase = await getSupabase()
       const { data, error } = await supabase.rpc("import_fiction_place", {

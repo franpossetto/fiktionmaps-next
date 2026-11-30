@@ -109,8 +109,8 @@ Abrir la URL impresa por Inspector. Elegir **Streamable HTTP** y conectar a
 1. Sin Authorization, cualquier llamada debe responder 401 con `WWW-Authenticate`
    y sin escrituras.
 2. Conectar con OAuth. Recién ahí, en **Tools → List Tools**, deben aparecer las
-   cinco herramientas del catálogo, las dos de TMDB y las dos de lugares
-   (`preview_fiction_places`, `import_fiction_places`). El contrato de lugares está en
+   cinco herramientas del catálogo, las dos de TMDB y las tres de lugares
+   (`preview_fiction_places`, `import_fiction_places`, `attach_place_image`). El contrato de lugares está en
    [`mcp-place-imports.md`](./mcp-place-imports.md).
 3. Llamar `preview_tmdb_movies` con `{"query":"Harry Potter","limit":3}` y, para
    series, `{"query":"Fargo","limit":3,"type":"tv"}`.

@@ -238,6 +238,7 @@ async function testRegisteredToolsIncludeCatalogAndTmdb() {
   assert.ok(names.includes("import_tmdb_movies"))
   assert.ok(names.includes("preview_fiction_places"))
   assert.ok(names.includes("import_fiction_places"))
+  assert.ok(names.includes("attach_place_image"))
   await client.close()
   await server.close()
 }
