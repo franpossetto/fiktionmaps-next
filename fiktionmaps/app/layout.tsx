@@ -1,6 +1,7 @@
 import React from "react"
 import type { Metadata, Viewport } from "next"
 import { Plus_Jakarta_Sans, Source_Serif_4, Space_Grotesk } from "next/font/google"
+import { Analytics } from "@vercel/analytics/next"
 import { getSiteUrl } from "@/lib/site"
 
 import "./globals.css"
@@ -101,6 +102,7 @@ export default function RootLayout({
         className={`${_plusJakartaSans.variable} ${_spaceGrotesk.variable} ${_sourceSerif.variable} font-sans antialiased overflow-hidden`}
       >
         {children}
+        <Analytics />
       </body>
     </html>
   )
