@@ -231,6 +231,8 @@ function mapMovieDetails(row: TmdbMovieDetailsRow): TmdbMovieDetails | null {
     posterUrl: imageUrl("w500", row.poster_path),
     backdropPath: row.backdrop_path ?? null,
     backdropUrl: imageUrl("w780", row.backdrop_path),
+    posterOriginalUrl: imageUrl("original", row.poster_path),
+    backdropOriginalUrl: imageUrl("original", row.backdrop_path),
     directors: directorsFromCrew(row.credits?.crew),
   }
 }
@@ -256,6 +258,8 @@ function mapTvDetails(row: TmdbTvDetailsRow): TmdbTvDetails | null {
     posterUrl: imageUrl("w500", row.poster_path),
     backdropPath: row.backdrop_path ?? null,
     backdropUrl: imageUrl("w780", row.backdrop_path),
+    posterOriginalUrl: imageUrl("original", row.poster_path),
+    backdropOriginalUrl: imageUrl("original", row.backdrop_path),
     creators: creatorsFromCreatedBy(row.created_by),
   }
 }

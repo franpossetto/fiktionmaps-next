@@ -6,6 +6,7 @@ import { registerPlaceCatalogTools } from "@/src/mcp/place-catalog-tools"
 import { registerSceneCatalogTools } from "@/src/mcp/scene-catalog-tools"
 import { registerPlaceImportTools } from "@/src/mcp/place-import-tools"
 import { registerTmdbCatalogTools } from "@/src/mcp/tmdb-catalog-tools"
+import { registerAssetImageTools } from "@/src/mcp/asset-image-tools"
 
 export const CATALOG_TOOL_NAMES = [
   "search_catalog",
@@ -18,6 +19,7 @@ export const CATALOG_TOOL_NAMES = [
   "preview_fiction_places",
   "import_fiction_places",
   "attach_place_image",
+  "repair_image",
 ] as const
 
 /** The signed-in Supabase session. Tools that write use this client, so RLS applies. */
@@ -36,5 +38,6 @@ export function createCatalogMcpServer(ctx: CatalogMcpContext): McpServer {
   registerSceneCatalogTools(server)
   registerTmdbCatalogTools(server, ctx)
   registerPlaceImportTools(server, ctx)
+  registerAssetImageTools(server, ctx)
   return server
 }

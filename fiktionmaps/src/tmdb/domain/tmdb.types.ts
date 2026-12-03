@@ -33,6 +33,9 @@ export type TmdbMovieDetails = {
   posterUrl: string | null
   backdropPath: string | null
   backdropUrl: string | null
+  /** Full-size poster and backdrop, for rebuilding variants (not for listings). */
+  posterOriginalUrl: string | null
+  backdropOriginalUrl: string | null
   /** Crew with job Director, in credit order, one entry per name. */
   directors: string[]
 }
@@ -52,6 +55,9 @@ export type TmdbTvDetails = {
   posterUrl: string | null
   backdropPath: string | null
   backdropUrl: string | null
+  /** Full-size poster and backdrop, for rebuilding variants (not for listings). */
+  posterOriginalUrl: string | null
+  backdropOriginalUrl: string | null
   /** `created_by` names, in credit order, one entry per name. */
   creators: string[]
 }
