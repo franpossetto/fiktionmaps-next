@@ -10,6 +10,7 @@ import { listPublicScenesUseCase } from "../src/scenes/application/list-public-s
 import type { Scene } from "../src/scenes/domain/scene.entity"
 import { createClient } from "@supabase/supabase-js"
 import { CATALOG_TOOL_NAMES, createCatalogMcpServer } from "../src/mcp/register-catalog-tools"
+import { repairCatalogImageUseCase } from "../src/asset-images/application/repair-catalog-image.usecase"
 
 function fiction(overrides: Partial<Fiction> = {}): Fiction {
   return {
@@ -222,6 +223,156 @@ async function testScenesRequireApprovedActiveFiction() {
   assert.equal(listCalls, 1)
 }
 
+function repairDeps(options: {
+  tmdbIds?: { provider: string; externalId: string }[]
+  backdropMissing?: boolean
+  failUrls?: string[]
+  onSchedule?: () => void
+  onLoad?: (url: string, entityType: string) => void
+}) {
+  const unused = async () => {
+    throw new Error("should not be called")
+  }
+  const backdrop = options.backdropMissing ? null : "https://image.tmdb.org/t/p/w780/backdrop.jpg"
+  const backdropOriginal = options.backdropMissing ? null : "https://image.tmdb.org/t/p/original/backdrop.jpg"
+  const tmdbDetails = {
+    posterUrl: "https://image.tmdb.org/t/p/w500/poster.jpg",
+    backdropUrl: backdrop,
+    posterOriginalUrl: "https://image.tmdb.org/t/p/original/poster.jpg",
+    backdropOriginalUrl: backdropOriginal,
+  }
+  return {
+    fictions: {
+      async getBySlug() {
+        return fiction() satisfies FictionWithMedia
+      },
+    },
+    places: {
+      assertAdministrator: async () => undefined,
+      findByFictionIdAndSlug: async () => ({ id: "place-1", slug: "empire-state-building", name: "Empire State Building" }),
+    },
+    externalIds: {
+      async listForFiction() {
+        return options.tmdbIds ?? []
+      },
+    },
+    tmdb: {
+      getMovie: async () => tmdbDetails as never,
+      getTv: async () => tmdbDetails as never,
+    },
+    loadImage: async (url: string, entityType: string) => {
+      options.onLoad?.(url, entityType)
+      if (options.failUrls?.includes(url)) throw new Error("File is too large")
+      return new File([new Uint8Array([1])], "x.jpg")
+    },
+    uploadAllVariants: unused,
+    schedule: () => options.onSchedule?.(),
+  }
+}
+
+async function testRepairImageUsesTmdbOriginals() {
+  let scheduled = 0
+  const loaded: string[] = []
+  const result = await repairCatalogImageUseCase(
+    { fictionSlug: "inception" },
+    repairDeps({
+      tmdbIds: [{ provider: "tmdb", externalId: "27205" }],
+      onSchedule: () => {
+        scheduled += 1
+      },
+      onLoad: (url) => loaded.push(url),
+    }),
+  )
+  assert.deepEqual(
+    result.targets.map((target) => `${target.role}:${target.status}:${"source" in target ? target.source : ""}`),
+    ["cover:queued:tmdb-original", "banner:queued:tmdb-original"],
+  )
+  assert.deepEqual(loaded, [
+    "https://image.tmdb.org/t/p/original/poster.jpg",
+    "https://image.tmdb.org/t/p/original/backdrop.jpg",
+  ])
+  assert.equal(scheduled, 1)
+}
+
+async function testRepairImageFallsBackOnlyWhenOriginalFails() {
+  const loaded: string[] = []
+  const result = await repairCatalogImageUseCase(
+    { fictionSlug: "inception", role: "banner" },
+    repairDeps({
+      tmdbIds: [{ provider: "tmdb", externalId: "27205" }],
+      failUrls: ["https://image.tmdb.org/t/p/original/backdrop.jpg"],
+      onLoad: (url) => loaded.push(url),
+    }),
+  )
+  const target = result.targets[0]
+  assert.equal(target?.status, "queued")
+  assert.equal(target && "source" in target ? target.source : null, "tmdb-fallback")
+  assert.deepEqual(loaded, [
+    "https://image.tmdb.org/t/p/original/backdrop.jpg",
+    "https://image.tmdb.org/t/p/w780/backdrop.jpg",
+  ])
+}
+
+async function testRepairImageReportsBothFailures() {
+  const result = await repairCatalogImageUseCase(
+    { fictionSlug: "inception", role: "banner" },
+    repairDeps({
+      tmdbIds: [{ provider: "tmdb", externalId: "27205" }],
+      failUrls: [
+        "https://image.tmdb.org/t/p/original/backdrop.jpg",
+        "https://image.tmdb.org/t/p/w780/backdrop.jpg",
+      ],
+    }),
+  )
+  const target = result.targets[0]
+  assert.equal(target?.status, "error")
+  assert.match(target && "error" in target ? target.error : "", /tmdb-original.*tmdb-fallback/)
+}
+
+async function testRepairImageReportsMissingTmdbBackdrop() {
+  const result = await repairCatalogImageUseCase(
+    { fictionSlug: "inception" },
+    repairDeps({ tmdbIds: [{ provider: "tmdb", externalId: "27205" }], backdropMissing: true }),
+  )
+  assert.equal(result.targets.find((target) => target.role === "cover")?.status, "queued")
+  assert.equal(result.targets.find((target) => target.role === "banner")?.status, "error")
+}
+
+async function testRepairImageNeedsTmdbIdOrUrl() {
+  await assert.rejects(repairCatalogImageUseCase({ fictionSlug: "inception" }, repairDeps({})))
+}
+
+async function testRepairImageUsesGivenUrl() {
+  const loaded: string[] = []
+  const result = await repairCatalogImageUseCase(
+    { fictionSlug: "inception", role: "banner", imageUrl: "https://example.com/banner.jpg" },
+    repairDeps({ onLoad: (url) => loaded.push(url) }),
+  )
+  assert.equal(result.targets.length, 1)
+  assert.equal(result.targets[0]?.status, "queued")
+  assert.deepEqual(loaded, ["https://example.com/banner.jpg"])
+}
+
+async function testRepairImagePlaceNeedsUrl() {
+  await assert.rejects(
+    repairCatalogImageUseCase(
+      { fictionSlug: "inception", placeSlug: "empire-state-building" },
+      repairDeps({}),
+    ),
+  )
+  await assert.rejects(
+    repairCatalogImageUseCase(
+      { fictionSlug: "inception", placeSlug: "empire-state-building", role: "cover", imageUrl: "https://example.com/p.jpg" },
+      repairDeps({}),
+    ),
+  )
+  const ok = await repairCatalogImageUseCase(
+    { fictionSlug: "inception", placeSlug: "empire-state-building", imageUrl: "https://example.com/p.jpg" },
+    repairDeps({}),
+  )
+  assert.equal(ok.targets[0]?.status, "queued")
+}
+
 async function testRegisteredToolsIncludeCatalogAndTmdb() {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   const server = createCatalogMcpServer({
@@ -239,6 +390,7 @@ async function testRegisteredToolsIncludeCatalogAndTmdb() {
   assert.ok(names.includes("preview_fiction_places"))
   assert.ok(names.includes("import_fiction_places"))
   assert.ok(names.includes("attach_place_image"))
+  assert.ok(names.includes("repair_image"))
   await client.close()
   await server.close()
 }
@@ -249,6 +401,13 @@ async function main() {
   await testSearchEmptyQuerySkipsRepos()
   await testInactiveFictionBySlugAndId()
   await testScenesRequireApprovedActiveFiction()
+  await testRepairImageUsesTmdbOriginals()
+  await testRepairImageFallsBackOnlyWhenOriginalFails()
+  await testRepairImageReportsBothFailures()
+  await testRepairImageReportsMissingTmdbBackdrop()
+  await testRepairImageNeedsTmdbIdOrUrl()
+  await testRepairImageUsesGivenUrl()
+  await testRepairImagePlaceNeedsUrl()
   await testRegisteredToolsIncludeCatalogAndTmdb()
   console.log("catalog mcp checks passed")
 }

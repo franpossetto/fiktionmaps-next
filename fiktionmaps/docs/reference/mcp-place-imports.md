@@ -24,6 +24,15 @@ for review in `/contributions`.
   fiction, not globally. Same download and background encode; returns
   `image: "pending"`.
 
+- `repair_image({ fictionSlug, placeSlug?, role?, imageUrl? })`: admin only.
+  Finds the original image again and rebuilds every variant from it, replacing
+  the current ones (`cover` 4 variants, `banner` 2, place `avatar` 4). A fiction
+  takes its original poster (cover) and backdrop (banner) from TMDB (`original` size; if that download fails, the import size is used and the result says `tmdb-fallback`) through the id in
+  `fiction_external_ids`, or uses `imageUrl` with `role`. A place needs
+  `imageUrl` because its original is not stored. Download and validation run in
+  the request (a bad image is a per-target `error`); encoding runs after the
+  response and returns `queued`.
+
 Image download is https only, no private hosts, with redirect and 10 MB caps,
 and a short side of at least 800 px. If background work fails, the place has no
 image; check later with `get_place` or retry with `attach_place_image`.

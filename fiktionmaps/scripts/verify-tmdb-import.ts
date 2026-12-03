@@ -37,6 +37,8 @@ function movie(overrides: Partial<TmdbMovieDetails> = {}): TmdbMovieDetails {
     posterUrl: "https://image.tmdb.org/t/p/w500/cover.jpg",
     backdropPath: null,
     backdropUrl: null,
+    posterOriginalUrl: null,
+    backdropOriginalUrl: null,
     directors: [],
     ...overrides,
   }
@@ -57,6 +59,8 @@ function tv(overrides: Partial<TmdbTvDetails> = {}): TmdbTvDetails {
     posterUrl: "https://image.tmdb.org/t/p/w500/cover.jpg",
     backdropPath: null,
     backdropUrl: null,
+    posterOriginalUrl: null,
+    backdropOriginalUrl: null,
     creators: [],
     ...overrides,
   }
