@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { after } from "next/server"
+import { revalidateTag } from "next/cache"
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import type { EntityType } from "@/lib/asset-images/image-variant-service"
 import { uploadEntityImage } from "@/lib/asset-images/image-variant-service"
@@ -77,7 +78,10 @@ export function registerAssetImageTools(server: McpServer, ctx: CatalogMcpContex
             codec: "avif",
             supabase: ctx.supabase,
           })
-          return uploaded.success ? { success: true } : { success: false, error: uploaded.error }
+          if (!uploaded.success) return { success: false, error: uploaded.error }
+          // Runs after the new objects exist. Cached pages keep the old URLs until their tag is invalidated.
+          revalidateTag(upload.entityType === "place" ? "places" : "fictions", { expire: 0 })
+          return { success: true }
         },
         schedule: (job) => {
           after(job)
