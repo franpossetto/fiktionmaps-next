@@ -362,7 +362,7 @@ export async function StaffContributionDetail({ item, fiction, contributorContex
         ) : null}
         <p className="mt-4">
           <Link
-            href={`/contributions?submitter=${encodeURIComponent(item.userId)}`}
+            href={`/contributions-archived?submitter=${encodeURIComponent(item.userId)}`}
             className="text-sm font-medium text-primary underline-offset-4 hover:underline"
           >
             {t("contributorOpenContributionsQueue")}

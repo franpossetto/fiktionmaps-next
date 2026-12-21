@@ -206,6 +206,11 @@ export type StaffCreateContributionsFeedPageInput = {
   offset: number
 }
 
+export type StaffCreateContributionsFeedCountInput = Pick<
+  StaffCreateContributionsFeedPageInput,
+  "kind" | "userIdFilter" | "statusTab"
+>
+
 export type StaffCreateContributionFeedItem =
   | FictionContributionFeedItem
   | PlaceContributionFeedItem
@@ -214,6 +219,29 @@ export type StaffCreateContributionFeedItem =
 export type StaffCreateContributionsFeedPageResult = {
   items: StaffCreateContributionFeedItem[]
   totalCount: number
+}
+
+/** Staff `/contributions` table row: labels only, no card enrichment. */
+export type StaffContributionsTableItem = {
+  id: string
+  type: ContributionType
+  entityType: ContributionEntityType
+  status: ContributionStatus
+  createdAt: string
+  entityLabel: string | null
+  contributor: FictionContributorProfile
+}
+
+export type StaffContributionsTablePageInput = {
+  statusTab: StaffFictionContributionsFeedStatusTab
+  limit: number
+  offset: number
+}
+
+export type StaffContributionsTablePageResult = {
+  items: StaffContributionsTableItem[]
+  /** True when at least one more row exists after this page (limit+1 fetch; no exact count). */
+  hasMore: boolean
 }
 
 export function isPlaceContributionFeedItem(

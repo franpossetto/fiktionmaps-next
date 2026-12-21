@@ -9,6 +9,7 @@ import type { PublicCatalogPlaceMatch } from "../src/places/domain/public-catalo
 import { listPublicScenesUseCase } from "../src/scenes/application/list-public-scenes.usecase"
 import type { Scene } from "../src/scenes/domain/scene.entity"
 import { createClient } from "@supabase/supabase-js"
+import { handleMcp } from "../src/mcp/http"
 import { CATALOG_TOOL_NAMES, createCatalogMcpServer } from "../src/mcp/register-catalog-tools"
 import { repairCatalogImageUseCase } from "../src/asset-images/application/repair-catalog-image.usecase"
 
@@ -373,6 +374,21 @@ async function testRepairImagePlaceNeedsUrl() {
   assert.equal(ok.targets[0]?.status, "queued")
 }
 
+async function testStatelessMcpRefusesLongLivedStreams() {
+  for (const method of ["GET", "DELETE"] as const) {
+    const response = await handleMcp(new Request("https://fiktions.com/api/mcp", { method }))
+    assert.equal(response.status, 405)
+    assert.equal(response.headers.get("allow"), "POST, OPTIONS")
+    const body = (await response.json()) as { error?: { message?: string } }
+    assert.equal(body.error?.message, "Method not allowed.")
+  }
+
+  const metadata = await handleMcp(
+    new Request("https://fiktions.com/api/mcp/oauth-protected-resource", { method: "GET" }),
+  )
+  assert.notEqual(metadata.status, 405)
+}
+
 async function testRegisteredToolsIncludeCatalogAndTmdb() {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   const server = createCatalogMcpServer({
@@ -408,6 +424,7 @@ async function main() {
   await testRepairImageNeedsTmdbIdOrUrl()
   await testRepairImageUsesGivenUrl()
   await testRepairImagePlaceNeedsUrl()
+  await testStatelessMcpRefusesLongLivedStreams()
   await testRegisteredToolsIncludeCatalogAndTmdb()
   console.log("catalog mcp checks passed")
 }

@@ -22,5 +22,6 @@ export function buildContributionsFeedHref(
   if (page != null && page > 1) params.set("page", String(page))
   if (kind !== "fiction") params.set("kind", kind)
   const qs = params.toString()
-  return qs ? `/contributions?${qs}` : "/contributions"
+  // Card feed lives at `/contributions-archived`; `/contributions` is the table UI.
+  return qs ? `/contributions-archived?${qs}` : "/contributions-archived"
 }

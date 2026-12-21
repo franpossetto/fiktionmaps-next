@@ -220,7 +220,7 @@ export async function StaffSceneContributionDetail({
         ) : null}
         <p className="mt-4">
           <Link
-            href={`/contributions?submitter=${encodeURIComponent(item.userId)}&kind=scene`}
+            href={`/contributions-archived?submitter=${encodeURIComponent(item.userId)}&kind=scene`}
             className="text-sm font-medium text-primary underline-offset-4 hover:underline"
           >
             {t("contributorOpenContributionsQueue")}

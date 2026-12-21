@@ -43,13 +43,19 @@ import { scenesSupabaseAdapter as scenesRepo } from "@/src/scenes/infrastructure
 import { supabaseRepositoryAdapter as contributionsRepo } from "@/src/contributions/infrastructure/supabase/contribution.repository.impl"
 import { supabaseRepositoryAdapter as personsRepo } from "@/src/persons/infrastructure/supabase/person.repository.impl"
 import { profilesReaderSupabaseAdapter } from "@/src/contributions/infrastructure/supabase/profiles-reader.supabase"
-import { getProfileContributionsPageForViewer } from "@/src/contributions/infrastructure/next/contribution.queries"
+import {
+  getProfileContributionsPageForViewer,
+  getStaffContributionsTablePageForStaffSession,
+} from "@/src/contributions/infrastructure/next/contribution.queries"
+import { STAFF_CONTRIBUTIONS_TABLE_PAGE_SIZE } from "@/src/contributions/domain/contribution.config"
+import type { StaffFictionContributionsFeedStatusTab } from "@/src/contributions/domain/contribution.entity"
 import type {
   ApproveContributionResult,
   CreateContributionResult,
   DeleteContributionResult,
   ListAdminContributionsResult,
   ListProfileContributionsPageActionResult,
+  ListStaffContributionsTablePageResult,
   RejectContributionResult,
   GetFictionScopeContributorContributionsResult,
 } from "./contribution.actions.types"
@@ -61,6 +67,7 @@ export type {
   DeleteContributionResult,
   ListAdminContributionsResult,
   ListProfileContributionsPageActionResult,
+  ListStaffContributionsTablePageResult,
   RejectContributionResult,
   GetFictionScopeContributorContributionsResult,
 } from "./contribution.actions.types"
@@ -74,6 +81,32 @@ export async function listProfileContributionsPageAction(
 
   const result = await getProfileContributionsPageForViewer(parsed.data, page)
   return { success: true, items: result.items, totalCount: result.totalCount }
+}
+
+function parseStaffTableStatusTab(raw: string): StaffFictionContributionsFeedStatusTab {
+  const s = raw.trim().toLowerCase()
+  if (s === "pending" || s === "approved" || s === "rejected") return s
+  return "all"
+}
+
+/** Staff contributions table: filter/page without full RSC navigation. */
+export async function listStaffContributionsTablePageAction(
+  statusTabRaw: string,
+  page: number,
+): Promise<ListStaffContributionsTablePageResult> {
+  const statusTab = parseStaffTableStatusTab(statusTabRaw)
+  const safePage = Number.isFinite(page) && page >= 1 ? Math.floor(page) : 1
+  const result = await getStaffContributionsTablePageForStaffSession({
+    page: safePage,
+    statusTab,
+    pageSize: STAFF_CONTRIBUTIONS_TABLE_PAGE_SIZE,
+  })
+  return {
+    success: true,
+    items: result.items,
+    hasMore: result.hasMore,
+    page: safePage,
+  }
 }
 
 const usersRepo = createUsersSupabaseAdapter(createClient)

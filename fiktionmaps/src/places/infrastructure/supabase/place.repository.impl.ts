@@ -790,8 +790,26 @@ export function createPlacesSupabaseAdapter(
         avatar =
           (await fetchAvatar("xl")) ?? (await fetchAvatar("lg")) ?? (await fetchAvatar("sm"))
       } else {
-        // Map side panel: lg → sm (do not pull xl).
-        avatar = (await fetchAvatar("lg")) ?? (await fetchAvatar("sm"))
+        const { data: avatarRows } = await supabase
+          .from("asset_images")
+          .select("url, focus_x, focus_y, variant")
+          .eq("entity_type", "place")
+          .eq("role", "avatar")
+          .in("variant", ["lg", "sm"])
+          .eq("entity_id", placeId)
+        const rows = (avatarRows ?? []) as {
+          url?: string
+          focus_x?: number | null
+          focus_y?: number | null
+          variant?: string
+        }[]
+        const picked =
+          rows.find((row) => row.variant === "lg" && row.url?.trim()) ??
+          rows.find((row) => row.variant === "sm" && row.url?.trim())
+        const url = picked?.url?.trim()
+        avatar = url
+          ? { url, focus: normalizeImageFocus(picked?.focus_x, picked?.focus_y) }
+          : null
       }
 
       const pid = row.id as string

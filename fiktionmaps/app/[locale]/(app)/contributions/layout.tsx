@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
-import { getSessionUserId } from "@/lib/auth/auth.service"
+import { createClient } from "@/lib/supabase/server"
 import { getIsUserStaff } from "@/src/users/infrastructure/next/user.queries"
 
 export const metadata: Metadata = {
@@ -12,11 +12,15 @@ export const metadata: Metadata = {
 }
 
 export default async function ContributionsLayout({ children }: { children: ReactNode }) {
-  const userId = await getSessionUserId()
-  if (!userId) {
+  // Cookie JWT only — avoid Auth `getUser()` round-trip (middleware already refreshed session).
+  const supabase = await createClient()
+  const {
+    data: { session },
+  } = await supabase.auth.getSession()
+  if (!session?.user?.id) {
     redirect("/login")
   }
-  const staff = await getIsUserStaff(userId)
+  const staff = await getIsUserStaff(session.user.id)
   if (!staff) {
     redirect("/map")
   }

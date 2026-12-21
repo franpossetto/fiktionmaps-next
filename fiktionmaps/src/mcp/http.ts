@@ -33,7 +33,35 @@ export function asProtectedResourceMetadata(req: Request): Request {
   return new Request(url, req)
 }
 
+/**
+ * Stateless mode has no session, so a GET SSE stream cannot receive later messages.
+ * 405 tells Streamable HTTP clients to stop opening it. OAuth metadata stays on its GET.
+ */
+function mcpStreamNotOffered(req: Request): boolean {
+  if (req.method === "DELETE") return true
+  if (req.method !== "GET") return false
+  return !new URL(req.url).pathname.endsWith("/oauth-protected-resource")
+}
+
+function methodNotAllowed(): Response {
+  return Response.json(
+    {
+      jsonrpc: "2.0",
+      error: { code: -32000, message: "Method not allowed." },
+      id: null,
+    },
+    {
+      status: 405,
+      headers: {
+        Allow: "POST, OPTIONS",
+        ...MCP_CORS.headers,
+      },
+    },
+  )
+}
+
 export async function handleMcp(req: Request): Promise<Response> {
+  if (mcpStreamNotOffered(req)) return methodNotAllowed()
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   if (!url) return Response.json({ error: "OAuth is not configured" }, { status: 503 })
   try {
@@ -55,9 +83,14 @@ export async function handleMcp(req: Request): Promise<Response> {
         const server = createCatalogMcpServer({ supabase: ctx.supabase, userId })
         const transport = new WebStandardStreamableHTTPServerTransport({
           sessionIdGenerator: undefined,
+          enableJsonResponse: true,
         })
-        await server.connect(transport)
-        return transport.handleRequest(request)
+        try {
+          await server.connect(transport)
+          return await transport.handleRequest(request)
+        } finally {
+          await server.close()
+        }
       },
     )
     return await handle(req)

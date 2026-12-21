@@ -28,7 +28,11 @@ import type {
   SceneContributionFeedItem,
   StaffContributionsFeedKind,
   StaffCreateContributionFeedItem,
+  StaffCreateContributionsFeedCountInput,
   StaffCreateContributionsFeedPageResult,
+  StaffContributionsTableItem,
+  StaffContributionsTablePageInput,
+  StaffContributionsTablePageResult,
   StaffFictionContributionsFeedStatusTab,
   TopContributorProfile,
 } from "@/src/contributions/domain/contribution.entity"
@@ -695,6 +699,35 @@ async function fictionTitlesByIds(supabase: SupabaseClient<Database>, fictionIds
   return m
 }
 
+/** Scene title only — no `scene_places` join (table / lean lists). */
+async function sceneTitlesByIds(
+  supabase: SupabaseClient<Database>,
+  sceneIds: string[],
+): Promise<Map<string, string>> {
+  const unique = [...new Set(sceneIds)].filter(Boolean)
+  if (unique.length === 0) return new Map()
+  const { data, error } = await supabase.from("scenes").select("id, title").in("id", unique)
+  if (error) {
+    console.error("[contributions repo] sceneTitlesByIds:", error.message)
+    return new Map()
+  }
+  const m = new Map<string, string>()
+  for (const row of data ?? []) {
+    if (row.title?.trim()) m.set(row.id, row.title.trim())
+  }
+  return m
+}
+
+const STAFF_TABLE_CONTRIBUTION_TYPES = [
+  "create_fiction",
+  "create_place",
+  "add_scene",
+  "add_photo",
+  "add_credits",
+  "link_place_relationship",
+  "add_place_to_scene",
+] as const
+
 async function enrichContributionsWithEntityLabels(
   supabase: SupabaseClient<Database>,
   rows: Contribution[],
@@ -805,19 +838,11 @@ async function listPendingPlaceRelationshipsForContributionIds(
   return map
 }
 
-async function mapPendingPlaceRelationshipForStaff(
-  supabase: SupabaseClient<Database>,
+function mapPendingPlaceRelationshipRow(
   row: ContributionPendingPlaceRelationshipRow,
-): Promise<ContributionPendingPlaceRelationship> {
-  const placeIds = [row.source_place_id, row.place_a_id, row.place_b_id].filter(
-    (id): id is string => Boolean(id),
-  )
-  const fictionIds = row.target_fiction_id ? [row.target_fiction_id] : []
-  const [placeMeta, fictionTitles] = await Promise.all([
-    placeMetaByIds(supabase, placeIds),
-    fictionTitlesByIds(supabase, fictionIds),
-  ])
-
+  placeMeta: Map<string, PlaceMeta>,
+  fictionTitles: Map<string, string>,
+): ContributionPendingPlaceRelationship {
   return {
     kind: row.kind,
     sourcePlaceId: row.source_place_id,
@@ -839,6 +864,48 @@ async function mapPendingPlaceRelationshipForStaff(
     placeAName: row.place_a_id ? (placeMeta.get(row.place_a_id)?.name ?? null) : null,
     placeBName: row.place_b_id ? (placeMeta.get(row.place_b_id)?.name ?? null) : null,
   }
+}
+
+async function mapPendingPlaceRelationshipForStaff(
+  supabase: SupabaseClient<Database>,
+  row: ContributionPendingPlaceRelationshipRow,
+): Promise<ContributionPendingPlaceRelationship> {
+  const placeIds = [row.source_place_id, row.place_a_id, row.place_b_id].filter(
+    (id): id is string => Boolean(id),
+  )
+  const fictionIds = row.target_fiction_id ? [row.target_fiction_id] : []
+  const [placeMeta, fictionTitles] = await Promise.all([
+    placeMetaByIds(supabase, placeIds),
+    fictionTitlesByIds(supabase, fictionIds),
+  ])
+  return mapPendingPlaceRelationshipRow(row, placeMeta, fictionTitles)
+}
+
+async function mapPendingPlaceRelationshipsForStaff(
+  supabase: SupabaseClient<Database>,
+  pendingByContribution: Map<string, ContributionPendingPlaceRelationshipRow>,
+): Promise<Map<string, ContributionPendingPlaceRelationship>> {
+  const rows = [...pendingByContribution.values()]
+  if (rows.length === 0) return new Map()
+
+  const placeIds = rows.flatMap((row) =>
+    [row.source_place_id, row.place_a_id, row.place_b_id].filter(
+      (id): id is string => Boolean(id),
+    ),
+  )
+  const fictionIds = rows
+    .map((row) => row.target_fiction_id)
+    .filter((id): id is string => Boolean(id))
+  const [placeMeta, fictionTitles] = await Promise.all([
+    placeMetaByIds(supabase, placeIds),
+    fictionTitlesByIds(supabase, fictionIds),
+  ])
+
+  const out = new Map<string, ContributionPendingPlaceRelationship>()
+  for (const [contributionId, row] of pendingByContribution) {
+    out.set(contributionId, mapPendingPlaceRelationshipRow(row, placeMeta, fictionTitles))
+  }
+  return out
 }
 
 async function enrichPlaceFeedItem(
@@ -953,7 +1020,6 @@ export function createContributionsSupabaseAdapter(
             avatar_url
           )
         `,
-          { count: "exact" },
         )
 
       if (kind === "fiction") {
@@ -968,17 +1034,20 @@ export function createContributionsSupabaseAdapter(
         q = q.in("type", [
           "create_fiction",
           "create_place",
+          "add_scene",
           "add_photo",
           "add_credits",
           "link_place_relationship",
+          "add_place_to_scene",
         ])
       }
 
       if (userIdFilter) q = q.eq("user_id", userIdFilter)
 
       if (statusTab === "all") {
+        // Enum order: pending < approved < rejected → ASC puts pending first.
         q = q.in("status", ["pending", "approved"])
-        q = q.order("status", { ascending: false }).order("created_at", { ascending: false })
+        q = q.order("status", { ascending: true }).order("created_at", { ascending: false })
       } else {
         q = q.eq("status", statusTab).order("created_at", { ascending: false })
       }
@@ -987,7 +1056,7 @@ export function createContributionsSupabaseAdapter(
       const from = Math.max(0, offset)
       const to = from + safeLimit - 1
 
-      const { data, error, count } = await q.range(from, to)
+      const { data, error } = await q.range(from, to)
 
       if (error) {
         console.error("[contributions repo] listCreateContributionsStaffReviewFeedPage:", error.message)
@@ -1062,10 +1131,20 @@ export function createContributionsSupabaseAdapter(
 
       const fictionAddPhotoIds = fictionItems.filter((i) => i.type === "add_photo").map((i) => i.id)
       const placeAddPhotoIds = placeItems.filter((i) => i.type === "add_photo").map((i) => i.id)
-      const pendingByContribution = await listPendingImagesForContributionIds(supabase, [
-        ...fictionAddPhotoIds,
-        ...placeAddPhotoIds,
+      const linkPlaceRelationshipIds = placeItems
+        .filter((i) => i.type === "link_place_relationship")
+        .map((i) => i.id)
+      const [pendingByContribution, pendingPlaceRelationships] = await Promise.all([
+        listPendingImagesForContributionIds(supabase, [
+          ...fictionAddPhotoIds,
+          ...placeAddPhotoIds,
+        ]),
+        listPendingPlaceRelationshipsForContributionIds(supabase, linkPlaceRelationshipIds),
       ])
+      const proposedPlaceRelationships = await mapPendingPlaceRelationshipsForStaff(
+        supabase,
+        pendingPlaceRelationships,
+      )
 
       const enrichedFiction = fictionItems.map((i) => {
         const pendingRows = pendingByContribution.get(i.id) ?? []
@@ -1086,32 +1165,20 @@ export function createContributionsSupabaseAdapter(
         }
       })
 
-      const enrichedPlace = await Promise.all(
-        placeItems.map(async (i) => {
-          const meta = placeMeta.get(i.entityId)
-          const fid = meta?.fictionId ?? null
-          const pendingRows = pendingByContribution.get(i.id) ?? []
-          let proposedPlaceRelationship: ContributionPendingPlaceRelationship | null = null
-          if (i.type === "link_place_relationship") {
-            const pendingRel = await listPendingPlaceRelationshipsForContributionIds(supabase, [
-              i.id,
-            ])
-            const row = pendingRel.get(i.id)
-            if (row) {
-              proposedPlaceRelationship = await mapPendingPlaceRelationshipForStaff(supabase, row)
-            }
-          }
-          return {
-            ...i,
-            placeName: meta?.name ?? null,
-            placeAvatarUrl: placeAvatars.get(i.entityId) ?? null,
-            fictionId: fid,
-            fictionTitle: fid ? (parentFictionTitles.get(fid) ?? null) : null,
-            pendingImagesByRole: pendingImagesRowsToByRole(pendingRows),
-            proposedPlaceRelationship,
-          }
-        }),
-      )
+      const enrichedPlace = placeItems.map((i) => {
+        const meta = placeMeta.get(i.entityId)
+        const fid = meta?.fictionId ?? null
+        const pendingRows = pendingByContribution.get(i.id) ?? []
+        return {
+          ...i,
+          placeName: meta?.name ?? null,
+          placeAvatarUrl: placeAvatars.get(i.entityId) ?? null,
+          fictionId: fid,
+          fictionTitle: fid ? (parentFictionTitles.get(fid) ?? null) : null,
+          pendingImagesByRole: pendingImagesRowsToByRole(pendingRows),
+          proposedPlaceRelationship: proposedPlaceRelationships.get(i.id) ?? null,
+        }
+      })
 
       const enrichedScene = sceneItems.map((i) => {
         const meta = sceneMeta.get(i.entityId)
@@ -1145,7 +1212,7 @@ export function createContributionsSupabaseAdapter(
         if (item) ordered.push(item)
       }
 
-      return { items: ordered, totalCount: count ?? 0 }
+      return { items: ordered, totalCount: 0 }
     },
   )
 
@@ -1960,6 +2027,152 @@ export function createContributionsSupabaseAdapter(
         input.offset,
       )
     },
+
+    listStaffContributionsTablePage: cache(
+      async (input: StaffContributionsTablePageInput): Promise<StaffContributionsTablePageResult> => {
+        const supabase = await getSupabase()
+        const safeLimit = Math.max(1, input.limit)
+        const from = Math.max(0, input.offset)
+        // Fetch one extra row instead of `count: exact` (exact + RLS is the multi-second cost).
+        const to = from + safeLimit
+
+        let q = supabase
+          .from("contributions")
+          .select(
+            `
+            id,
+            type,
+            entity_type,
+            entity_id,
+            status,
+            created_at,
+            user_id,
+            profiles!contributions_user_id_fkey (
+              id,
+              username,
+              full_name,
+              avatar_url
+            )
+          `,
+          )
+          .in("type", [...STAFF_TABLE_CONTRIBUTION_TYPES])
+
+        if (input.statusTab === "all") {
+          q = q
+            .in("status", ["pending", "approved"])
+            .order("status", { ascending: true })
+            .order("created_at", { ascending: false })
+        } else {
+          q = q.eq("status", input.statusTab).order("created_at", { ascending: false })
+        }
+
+        const { data, error } = await q.range(from, to)
+        if (error) {
+          console.error("[contributions repo] listStaffContributionsTablePage:", error.message)
+          return { items: [], hasMore: false }
+        }
+
+        type Row = {
+          id: string
+          type: ContributionType
+          entity_type: ContributionEntityType
+          entity_id: string
+          status: ContributionRow["status"]
+          created_at: string
+          user_id: string
+          profiles: ProfileEmbed | ProfileEmbed[] | null
+        }
+
+        const fetched = (data ?? []) as Row[]
+        const hasMore = fetched.length > safeLimit
+        const rows = hasMore ? fetched.slice(0, safeLimit) : fetched
+        const fictionIds = rows.filter((r) => r.entity_type === "fiction").map((r) => r.entity_id)
+        const placeIds = rows.filter((r) => r.entity_type === "place").map((r) => r.entity_id)
+        const sceneIds = rows.filter((r) => r.entity_type === "scene").map((r) => r.entity_id)
+
+        const [fictionTitles, placeMeta, sceneTitles] = await Promise.all([
+          fictionTitlesByIds(supabase, fictionIds),
+          placeMetaByIds(supabase, placeIds),
+          sceneTitlesByIds(supabase, sceneIds),
+        ])
+
+        const items: StaffContributionsTableItem[] = []
+        for (const row of rows) {
+          const raw = row.profiles
+          const prof = Array.isArray(raw) ? raw[0] : raw
+          if (!prof?.id) continue
+
+          let entityLabel: string | null = null
+          if (row.entity_type === "fiction") {
+            entityLabel = fictionTitles.get(row.entity_id)?.trim() || null
+          } else if (row.entity_type === "place") {
+            entityLabel = placeMeta.get(row.entity_id)?.name?.trim() || null
+          } else if (row.entity_type === "scene") {
+            entityLabel = sceneTitles.get(row.entity_id) ?? null
+          }
+
+          items.push({
+            id: row.id,
+            type: row.type,
+            entityType: row.entity_type,
+            status: row.status,
+            createdAt: row.created_at,
+            entityLabel,
+            contributor: {
+              id: prof.id,
+              username: prof.username,
+              fullName: prof.full_name,
+              avatarUrl: prof.avatar_url,
+            },
+          })
+        }
+
+        return { items, hasMore }
+      },
+    ),
+
+    countCreateContributionsStaffReviewFeed: cache(
+      async (input: StaffCreateContributionsFeedCountInput): Promise<number> => {
+        const supabase = await getSupabase()
+        const userIdFilter = input.userIdFilter?.trim() || undefined
+        let q = supabase.from("contributions").select("id", { count: "exact", head: true })
+
+        if (input.kind === "fiction") {
+          q = q.eq("entity_type", "fiction").in("type", ["create_fiction", "add_photo", "add_credits"])
+        } else if (input.kind === "place") {
+          q = q
+            .eq("entity_type", "place")
+            .in("type", ["create_place", "add_photo", "link_place_relationship"])
+        } else if (input.kind === "scene") {
+          q = q.eq("entity_type", "scene").in("type", ["add_scene", "add_place_to_scene"])
+        } else {
+          q = q.in("type", [
+            "create_fiction",
+            "create_place",
+            "add_scene",
+            "add_photo",
+            "add_credits",
+            "link_place_relationship",
+            "add_place_to_scene",
+          ])
+        }
+
+        if (userIdFilter) q = q.eq("user_id", userIdFilter)
+
+        if (input.statusTab === "all") {
+          q = q.in("status", ["pending", "approved"])
+        } else {
+          q = q.eq("status", input.statusTab)
+        }
+
+        const { count, error } = await q
+        if (error) {
+          console.error("[contributions repo] countCreateContributionsStaffReviewFeed:", error.message)
+          return 0
+        }
+        return count ?? 0
+      },
+    ),
 
     getCreateContributionFeedItemById: cache(
       async (id: string): Promise<StaffCreateContributionFeedItem | null> => {

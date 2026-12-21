@@ -22,6 +22,7 @@ import { getAllCitiesCached } from "@/src/cities/infrastructure/next/city.querie
 import type { MapSearchCatalog } from "@/src/places/domain/map-search-catalog.entity"
 import type { MapCluster } from "@/src/places/domain/map-cluster.entity"
 import type { Place } from "@/src/places/domain/place.entity"
+import type { PlaceAvatarVariant } from "@/src/places/domain/place.repository"
 import {
   fictionIdsCacheKey,
   gridDegForZoom,
@@ -126,7 +127,10 @@ export function listActivePlacesForSitemapCached() {
 }
 
 /** Respects staff RLS (e.g. pending places). Caller should only use on staff-only pages. */
-export async function getPlaceLocationByIdForStaffSession(placeId: string): Promise<Place | null> {
+export async function getPlaceLocationByIdForStaffSession(
+  placeId: string,
+  avatarVariant: PlaceAvatarVariant = "xl",
+): Promise<Place | null> {
   const supabase = await createClient()
   const {
     data: { user },
@@ -136,7 +140,7 @@ export async function getPlaceLocationByIdForStaffSession(placeId: string): Prom
   const staff = await getIsUserStaff(user.id)
   if (!staff) return null
   const repo = createPlacesSupabaseAdapter(async () => supabase)
-  return getPlaceByIdUseCase(placeId, repo, "xl")
+  return getPlaceByIdUseCase(placeId, repo, avatarVariant)
 }
 
 export function getFictionPlacesCached(fictionId: string) {

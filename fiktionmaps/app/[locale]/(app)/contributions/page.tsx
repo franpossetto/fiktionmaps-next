@@ -1,16 +1,13 @@
 import type { Metadata } from "next"
+import { Suspense } from "react"
 import { getTranslations } from "next-intl/server"
-import { Link, redirect } from "@/i18n/navigation"
 import { FictionContributeLayout } from "@/components/contribute/fiction/fiction-contribute-layout"
-import { buildContributionsFeedHref, parseContributionsFeedKind } from "@/components/contributions/contributions-feed-href"
-import { ContributionsFeedKindTabBar } from "@/components/contributions/contributions-feed-kind-tab-bar"
-import { ContributionsFeedList } from "@/components/contributions/contributions-feed-list"
-import { ContributionsFeedPagination } from "@/components/contributions/contributions-feed-pagination"
-import { ContributionsFeedTabBar, type ContributionsFeedTab } from "@/components/contributions/contributions-feed-tab-bar"
+import type { ContributionsFeedTab } from "@/components/contributions/contributions-feed-href"
 import { ContributionsRightRail } from "@/components/contributions/contributions-right-rail"
-import { STAFF_FICTION_CONTRIBUTIONS_FEED_PAGE_SIZE } from "@/src/contributions/domain/contribution.config"
+import { ContributionsTableClient } from "@/components/contributions/contributions-table-client"
+import { STAFF_CONTRIBUTIONS_TABLE_PAGE_SIZE } from "@/src/contributions/domain/contribution.config"
 import {
-  getCreateContributionsFeedPageForStaffSession,
+  getStaffContributionsTablePageForStaffSession,
   getTopContributorsCached,
 } from "@/src/contributions/infrastructure/next/contribution.queries"
 
@@ -31,92 +28,59 @@ function parsePage(raw: string | undefined): number {
   return n
 }
 
+function ContributionsRailFallback() {
+  return (
+    <div className="w-full min-w-0 max-w-full space-y-4" aria-hidden>
+      <div className="h-5 w-28 animate-pulse rounded bg-muted" />
+      <div className="h-7 w-44 animate-pulse rounded bg-muted" />
+      <div className="h-12 w-full animate-pulse rounded bg-muted" />
+      <div className="border-t border-border/60 pt-6 space-y-3">
+        <div className="h-4 w-36 animate-pulse rounded bg-muted" />
+        <div className="h-10 w-full animate-pulse rounded bg-muted" />
+        <div className="h-10 w-full animate-pulse rounded bg-muted" />
+      </div>
+    </div>
+  )
+}
+
+async function ContributionsFeedRightRail() {
+  const topContributors = await getTopContributorsCached(14)
+  return <ContributionsRightRail contributors={topContributors} variant="feed" />
+}
+
 export default async function ContributionsStaffPage({
-  params,
   searchParams,
 }: {
   params: Promise<{ locale: string }>
-  searchParams: Promise<{ submitter?: string; status?: string; page?: string; kind?: string }>
+  searchParams: Promise<{ status?: string; page?: string }>
 }) {
-  const { locale } = await params
-  const { submitter: submitterParam, status: statusParam, page: pageParam, kind: kindParam } = await searchParams
-  const submitter = submitterParam?.trim() ?? ""
+  const { status: statusParam, page: pageParam } = await searchParams
   const statusTab = parseStatusTab(statusParam)
-  const feedKind = parseContributionsFeedKind(kindParam)
   const requestedPage = parsePage(pageParam)
+  const pageSize = STAFF_CONTRIBUTIONS_TABLE_PAGE_SIZE
 
-  const t = await getTranslations("Contributions")
-  const [{ items, totalCount }, topContributors] = await Promise.all([
-    getCreateContributionsFeedPageForStaffSession({
-      page: requestedPage,
-      statusTab,
-      submitterUserId: submitter,
-      kind: feedKind,
-    }),
-    getTopContributorsCached(14),
-  ])
-
-  const pageSize = STAFF_FICTION_CONTRIBUTIONS_FEED_PAGE_SIZE
-  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize))
-  const canonicalPage = Math.min(requestedPage, totalPages)
-
-  if (requestedPage !== canonicalPage) {
-    redirect({
-      href: buildContributionsFeedHref(
-        statusTab,
-        submitter,
-        canonicalPage > 1 ? canonicalPage : undefined,
-        feedKind,
-      ),
-      locale,
-    })
-  }
+  // Table only on the critical path; right rail streams in via Suspense.
+  const { items, hasMore } = await getStaffContributionsTablePageForStaffSession({
+    page: requestedPage,
+    statusTab,
+    pageSize,
+  })
 
   return (
-    <FictionContributeLayout leftAside={null} rightAside={<ContributionsRightRail contributors={topContributors} variant="feed" />}>
+    <FictionContributeLayout
+      leftAside={null}
+      rightAside={
+        <Suspense fallback={<ContributionsRailFallback />}>
+          <ContributionsFeedRightRail />
+        </Suspense>
+      }
+    >
       <div className="w-full min-w-0 px-4 pb-8 sm:px-5">
-        {submitter ? (
-          <div className="mb-4 flex flex-col gap-2 rounded-lg border border-border/60 bg-muted/20 px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
-            <p className="text-sm text-muted-foreground">{t("feedFilteredBySubmitter")}</p>
-            <Link
-              href="/contributions"
-              className="shrink-0 text-sm font-medium text-primary underline-offset-4 hover:underline"
-            >
-              {t("feedFilteredShowAll")}
-            </Link>
-          </div>
-        ) : null}
-        <ContributionsFeedKindTabBar
-          activeKind={feedKind}
-          statusTab={statusTab}
-          submitter={submitter}
-          navAriaLabel={t("feedKindNavAria")}
-          labelFiction={t("feedKind_fiction")}
-          labelPlace={t("feedKind_place")}
-          labelScene={t("feedKind_scene")}
-          labelAll={t("feedKind_all")}
-        />
-        <ContributionsFeedTabBar
-          active={statusTab}
-          submitter={submitter}
-          kind={feedKind}
-          navAriaLabel={t("feedTabsNavAria")}
-          labelAll={t("feedTab_all")}
-          labelPending={t("feedTab_pending")}
-          labelApproved={t("feedTab_approved")}
-          labelRejected={t("feedTab_rejected")}
-        />
-        <ContributionsFeedList
-          items={items}
-          emptyContext={{ submitterFiltered: Boolean(submitter), statusTab, feedKind }}
-        />
-        <ContributionsFeedPagination
-          currentPage={canonicalPage}
-          totalCount={totalCount}
-          pageSize={pageSize}
-          statusTab={statusTab}
-          submitter={submitter}
-          kind={feedKind}
+        <ContributionsTableClient
+          initialItems={items}
+          initialHasMore={hasMore}
+          initialStatusTab={statusTab}
+          initialPage={requestedPage}
         />
       </div>
     </FictionContributeLayout>

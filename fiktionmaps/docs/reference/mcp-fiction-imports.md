@@ -2,7 +2,10 @@
 
 ## Flujo y herramientas
 
-Endpoint: `/api/mcp`, transporte Streamable HTTP, runtime Node.js.
+Endpoint: `/api/mcp`, transporte Streamable HTTP en modo JSON, runtime Node.js.
+`GET` y `DELETE` responden 405: no hay sesión, y un stream SSE abierto no recibe
+mensajes de un `POST` posterior. El cliente deja de reconectar. El metadata OAuth
+sigue en su `GET`.
 
 - `preview_tmdb_movies({ query, limit?, type? })`: búsqueda pública de hasta 20 títulos
   en TMDB. `type` es `"movie"` (default) o `"tv"`. Devuelve título, año, resumen, portada,
@@ -106,8 +109,8 @@ npx --yes @modelcontextprotocol/inspector
 Abrir la URL impresa por Inspector. Elegir **Streamable HTTP** y conectar a
 `http://localhost:3000/api/mcp`.
 
-1. Sin Authorization, cualquier llamada debe responder 401 con `WWW-Authenticate`
-   y sin escrituras.
+1. `GET` y `DELETE` responden 405. Un `POST` sin Authorization responde 401 con
+   `WWW-Authenticate` y sin escrituras.
 2. Conectar con OAuth. Recién ahí, en **Tools → List Tools**, deben aparecer las
    cinco herramientas del catálogo, las dos de TMDB y las tres de lugares
    (`preview_fiction_places`, `import_fiction_places`, `attach_place_image`). El contrato de lugares está en

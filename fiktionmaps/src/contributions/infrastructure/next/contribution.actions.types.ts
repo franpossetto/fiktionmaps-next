@@ -2,6 +2,7 @@ import type {
   FictionScopeContributorContributionItem,
   ContributorEntityScopeCounts,
   ProfileContributionItem,
+  StaffContributionsTableItem,
 } from "@/src/contributions/domain/contribution.entity"
 import type { AdminContributionsListPageResult } from "@/src/contributions/domain/contribution.repository"
 
@@ -31,4 +32,13 @@ export type GetFictionScopeContributorContributionsResult =
 
 export type ListProfileContributionsPageActionResult =
   | { success: true; items: ProfileContributionItem[]; totalCount: number }
+  | { success: false; error: string }
+
+export type ListStaffContributionsTablePageResult =
+  | {
+      success: true
+      items: StaffContributionsTableItem[]
+      hasMore: boolean
+      page: number
+    }
   | { success: false; error: string }

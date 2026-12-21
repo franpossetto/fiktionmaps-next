@@ -1,8 +1,11 @@
 import type { ContributionType } from "./contribution.entity"
 import { STAFF_ROLES } from "@/src/users/domain/user.roles"
 
-/** Staff `/contributions` fiction create feed: items per page (Supabase `.range`). */
+/** Staff `/contributions-archived` card feed: items per page (Supabase `.range`). */
 export const STAFF_FICTION_CONTRIBUTIONS_FEED_PAGE_SIZE = 10
+
+/** Staff `/contributions` table queue: items per page. */
+export const STAFF_CONTRIBUTIONS_TABLE_PAGE_SIZE = 25
 
 /** Profile contributions list preview + dialog page size. */
 export const PROFILE_CONTRIBUTIONS_PAGE_SIZE = 10

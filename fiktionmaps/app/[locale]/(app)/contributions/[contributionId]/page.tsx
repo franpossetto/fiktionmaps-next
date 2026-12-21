@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import { getTranslations } from "next-intl/server"
+import { isUuidString } from "@/lib/validation/primitives"
 import { PageBreadcrumb } from "@/components/navigation/page-breadcrumb"
 import { FictionContributeLayout } from "@/components/contribute/fiction/fiction-contribute-layout"
 import { StaffContributionDetail } from "@/components/contributions/staff-contribution-detail"
@@ -15,7 +16,6 @@ import {
   getStaffContributionDetailForStaffSession,
 } from "@/src/contributions/infrastructure/next/contribution.queries"
 import {
-  isFictionAddPhotoContribution,
   isFictionContributionFeedItem,
   isPlaceContributionFeedItem,
   isSceneContributionFeedItem,
@@ -46,6 +46,8 @@ async function resolveModeratorWho(
 
 export default async function StaffContributionPage({ params }: Props) {
   const { contributionId } = await params
+  if (!isUuidString(contributionId)) notFound()
+
   const [tContrib, tMeta, item] = await Promise.all([
     getTranslations("Contributions"),
     getTranslations("Metadata"),
@@ -55,11 +57,8 @@ export default async function StaffContributionPage({ params }: Props) {
   if (!item) notFound()
 
   if (isPlaceContributionFeedItem(item)) {
-    const [place, fiction, contributorContext, moderatorWho] = await Promise.all([
-      getPlaceLocationByIdForStaffSession(item.entityId),
-      item.fictionId
-        ? getFictionByIdForStaffSession(item.fictionId)
-        : Promise.resolve(null),
+    const [place, contributorContext, moderatorWho] = await Promise.all([
+      getPlaceLocationByIdForStaffSession(item.entityId, "lg"),
       getContributorModerationContextForStaffSession(item.userId),
       resolveModeratorWho(item),
     ])
@@ -82,7 +81,7 @@ export default async function StaffContributionPage({ params }: Props) {
               ariaLabel={tMeta("breadcrumbNavAriaLabel")}
               className="min-w-0"
               items={[
-                { label: tContrib("title"), href: "/contributions?kind=place" },
+                { label: tContrib("title"), href: "/contributions" },
                 { label: workTitle },
               ]}
             />
@@ -91,7 +90,6 @@ export default async function StaffContributionPage({ params }: Props) {
           <StaffPlaceContributionDetail
             item={item}
             place={place}
-            fiction={fiction}
             contributorContext={contributorContext}
           />
         </div>
@@ -124,7 +122,7 @@ export default async function StaffContributionPage({ params }: Props) {
               ariaLabel={tMeta("breadcrumbNavAriaLabel")}
               className="min-w-0"
               items={[
-                { label: tContrib("title"), href: "/contributions?kind=scene" },
+                { label: tContrib("title"), href: "/contributions" },
                 { label: workTitle },
               ]}
             />
@@ -164,7 +162,7 @@ export default async function StaffContributionPage({ params }: Props) {
             items={[
               {
                 label: tContrib("title"),
-                href: isFictionAddPhotoContribution(item) ? "/contributions?kind=fiction" : "/contributions",
+                href: "/contributions",
               },
               { label: workTitle },
             ]}

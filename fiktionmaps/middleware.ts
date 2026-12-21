@@ -26,6 +26,7 @@ const PROTECTED_PATHS = [
   "/settings",
   "/admin",
   "/contributions",
+  "/contributions-archived",
   "/contribute",
   "/u",
   "/auth/update-password",

@@ -8,8 +8,11 @@ import type {
   FictionContributorScopeEntry,
   FictionScopeContributorContributionItem,
   ProfileContributionItem,
+  StaffCreateContributionsFeedCountInput,
   StaffCreateContributionsFeedPageInput,
   StaffCreateContributionsFeedPageResult,
+  StaffContributionsTablePageInput,
+  StaffContributionsTablePageResult,
   TopContributorProfile,
   StaffCreateContributionFeedItem,
 } from "./contribution.entity"
@@ -191,11 +194,22 @@ export interface ContributionsRepositoryPort {
   /**
    * Staff feed: tab "all" = pending + approved; tab "rejected" = solo rejected.
    * Paginación server-side; orden en "all": pendientes primero, luego aprobados
-   * (`ORDER BY status DESC, created_at DESC`); un solo status solo por `created_at` DESC.
+   * (`ORDER BY status ASC, created_at DESC`); un solo status solo por `created_at` DESC.
    */
   listCreateContributionsStaffReviewFeedPage(
     input: StaffCreateContributionsFeedPageInput,
   ): Promise<StaffCreateContributionsFeedPageResult>
+  /**
+   * Staff contributions table: same status filters as the review feed (`kind=all`),
+   * lean columns + entity label only (no covers / pending / video enrichment).
+   */
+  listStaffContributionsTablePage(
+    input: StaffContributionsTablePageInput,
+  ): Promise<StaffContributionsTablePageResult>
+  /** Same filters as the staff feed, without page rows. */
+  countCreateContributionsStaffReviewFeed(
+    input: StaffCreateContributionsFeedCountInput,
+  ): Promise<number>
   /** Single lookup for staff detail (create_fiction | create_place | add_photo). */
   getCreateContributionFeedItemById(id: string): Promise<StaffCreateContributionFeedItem | null>
   approve(input: ApproveContributionInput): Promise<boolean>

@@ -110,21 +110,31 @@ components/             # React UI
 
 ---
 
-## 7. Anti-patterns
+## 7. Edge auth and list reads
 
-- `supabase.from(...)` in `infrastructure/next` (except `auth.getUser()`).
+Authorize **once** in the segment layout (`getSession` + role). Keep list/filter reads lean (DTO, `hasMore`, no repeated `getUser`/role when RLS covers). **Mutations** always re-check with `getUser()` + permission.
+
+Full rules and security matrix: [edge-auth-and-list-reads.md](./edge-auth-and-list-reads.md). Agent skill: `.cursor/skills/fiktionmaps-edge-auth-reads/`.
+
+---
+
+## 8. Anti-patterns
+
+- `supabase.from(...)` in `infrastructure/next` (except `auth.getUser()` / session helpers).
 - Calling `repo.getById()` / `repo.create()` directly from actions or queries.
 - Business logic duplicated in actions/queries instead of use cases.
 - `unstable_cache` inside repository impl.
 - Mixing action result DTOs into `domain/*.schemas.ts`.
 - Importing repository impl from pages or components.
 - Legacy `lib/server/` composition for **new** features — use `src/<feature>/infrastructure/next/` instead.
+- Repeating `getUser` + role on every list/filter read under an already gated layout (see §7).
+- Using `getSession` or layout gate alone for **mutations**.
 
 When editing legacy code that still bypasses use cases, migrate to the flow above in the same change; do not add new shortcuts.
 
 ---
 
-## 8. Summary diagram
+## 9. Summary diagram
 
 ```
 app/page.tsx  →  infrastructure/next/*.queries.ts  →  usecase  →  repo port

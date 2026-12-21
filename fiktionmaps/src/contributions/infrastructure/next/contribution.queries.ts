@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import { unstable_cache } from "next/cache"
 import { getSessionUserId } from "@/lib/auth/auth.service"
 import { createAnonymousClient, createClient } from "@/lib/supabase/server"
+import { createServiceClient } from "@/lib/supabase/service"
 import type { Database } from "@/supabase/database.types"
 import { getContributionsByUserUseCase } from "@/src/contributions/application/get-contributions-by-user.usecase"
 import { listProfileContributionsPageUseCase } from "@/src/contributions/application/list-profile-contributions-page.usecase"
@@ -14,10 +15,13 @@ import {
 import { getContributorsFirstContributionByEntityUseCase } from "@/src/contributions/application/get-contributors-first-contribution-by-entity.usecase"
 import { getStaffContributionDetailUseCase } from "@/src/contributions/application/get-staff-contribution-detail.usecase"
 import { getStaffCreateContributionsFeedPageUseCase } from "@/src/contributions/application/get-staff-create-contributions-feed-page.usecase"
+import { countStaffCreateContributionsFeedUseCase } from "@/src/contributions/application/count-staff-create-contributions-feed.usecase"
+import { listStaffContributionsTablePageUseCase } from "@/src/contributions/application/list-staff-contributions-table-page.usecase"
 import { getContributorModerationContextUseCase } from "@/src/contributions/application/get-contributor-moderation-context.usecase"
 import { getTopContributorsUseCase } from "@/src/contributions/application/get-top-contributors.usecase"
 import {
   PROFILE_CONTRIBUTIONS_PAGE_SIZE,
+  STAFF_CONTRIBUTIONS_TABLE_PAGE_SIZE,
   STAFF_FICTION_CONTRIBUTIONS_FEED_PAGE_SIZE,
 } from "@/src/contributions/domain/contribution.config"
 import type {
@@ -28,7 +32,9 @@ import type {
   ProfileContributionItem,
   StaffContributionsFeedKind,
   StaffCreateContributionFeedItem,
+  StaffCreateContributionsFeedCountInput,
   StaffCreateContributionsFeedPageResult,
+  StaffContributionsTablePageResult,
   StaffFictionContributionsFeedStatusTab,
   TopContributorProfile,
 } from "@/src/contributions/domain/contribution.entity"
@@ -58,6 +64,19 @@ const getStaffContributionsSession = cache(async (): Promise<StaffContributionsS
   const staff = await getIsUserStaff(userId)
   if (!staff) return null
   const supabase = await createClient()
+  return { supabase }
+})
+
+/**
+ * Cookie JWT only (no Auth `getUser()` network hop, no staff profile read).
+ * Used by the `/contributions` table: layout already gates staff; RLS enforces reads.
+ */
+const getStaffTableReadSession = cache(async (): Promise<StaffContributionsSession | null> => {
+  const supabase = await createClient()
+  const {
+    data: { session },
+  } = await supabase.auth.getSession()
+  if (!session?.user?.id) return null
   return { supabase }
 })
 
@@ -199,23 +218,99 @@ export async function getCreateContributionsFeedPageForStaffSession(options: {
   statusTab: StaffFictionContributionsFeedStatusTab
   submitterUserId: string
   kind: StaffContributionsFeedKind
+  pageSize?: number
 }): Promise<StaffCreateContributionsFeedPageResult> {
   const session = await getStaffContributionsSession()
   if (!session) return { items: [], totalCount: 0 }
 
-  const pageSize = STAFF_FICTION_CONTRIBUTIONS_FEED_PAGE_SIZE
+  const pageSize =
+    options.pageSize != null && Number.isFinite(options.pageSize) && options.pageSize >= 1
+      ? Math.floor(options.pageSize)
+      : STAFF_FICTION_CONTRIBUTIONS_FEED_PAGE_SIZE
   const safePage = Number.isFinite(options.page) && options.page >= 1 ? Math.floor(options.page) : 1
   const offset = (safePage - 1) * pageSize
-  return getStaffCreateContributionsFeedPageUseCase(
-    {
-      kind: options.kind,
-      userIdFilter: options.submitterUserId.trim() || undefined,
-      statusTab: options.statusTab,
-      limit: pageSize,
-      offset,
-    },
-    staffContributionsRepo(session),
+  const userIdFilter = options.submitterUserId.trim() || undefined
+  const countInput: StaffCreateContributionsFeedCountInput = {
+    kind: options.kind,
+    userIdFilter,
+    statusTab: options.statusTab,
+  }
+  const repo = staffContributionsRepo(session)
+  const [page, totalCount] = await Promise.all([
+    getStaffCreateContributionsFeedPageUseCase(
+      {
+        kind: options.kind,
+        userIdFilter,
+        statusTab: options.statusTab,
+        limit: pageSize,
+        offset,
+      },
+      repo,
+    ),
+    loadStaffFeedCount(countInput, repo),
+  ])
+  return { items: page.items, totalCount }
+}
+
+/** Staff `/contributions` table (lean labels). No exact count. */
+export async function getStaffContributionsTablePageForStaffSession(options: {
+  page: number
+  statusTab: StaffFictionContributionsFeedStatusTab
+  pageSize?: number
+}): Promise<StaffContributionsTablePageResult> {
+  const session = await getStaffTableReadSession()
+  if (!session) return { items: [], hasMore: false }
+
+  const pageSize =
+    options.pageSize != null && Number.isFinite(options.pageSize) && options.pageSize >= 1
+      ? Math.floor(options.pageSize)
+      : STAFF_CONTRIBUTIONS_TABLE_PAGE_SIZE
+  const safePage = Number.isFinite(options.page) && options.page >= 1 ? Math.floor(options.page) : 1
+  const offset = (safePage - 1) * pageSize
+
+  const hasServiceRole = Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY?.trim(),
   )
+  const pageInput = {
+    statusTab: options.statusTab,
+    limit: pageSize,
+    offset,
+  } as const
+
+  // Prefer service role (no RLS tax) + short cache when configured; else cookie client + RLS.
+  const loadPage = hasServiceRole
+    ? unstable_cache(
+        async () => {
+          const repo = createContributionsSupabaseAdapter(async () => createServiceClient())
+          return listStaffContributionsTablePageUseCase(pageInput, repo)
+        },
+        CacheKeys.staffContributionsTablePage(options.statusTab, safePage, pageSize),
+        { ...CacheConfig.short, tags: ["contributions"] },
+      )
+    : () => listStaffContributionsTablePageUseCase(pageInput, staffContributionsRepo(session))
+
+  return loadPage()
+}
+
+function loadStaffFeedCount(
+  input: StaffCreateContributionsFeedCountInput,
+  sessionRepo: ContributionsRepositoryPort,
+): Promise<number> {
+  const hasServiceRole = Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY?.trim(),
+  )
+  if (!hasServiceRole) {
+    return countStaffCreateContributionsFeedUseCase(input, sessionRepo)
+  }
+
+  return unstable_cache(
+    () => {
+      const repo = createContributionsSupabaseAdapter(async () => createServiceClient())
+      return countStaffCreateContributionsFeedUseCase(input, repo)
+    },
+    CacheKeys.staffContributionsFeedCount(input.kind, input.statusTab, input.userIdFilter ?? ""),
+    { ...CacheConfig.short, tags: ["contributions"] },
+  )()
 }
 
 /** Single DB lookup for staff detail (fiction or place contribution). */

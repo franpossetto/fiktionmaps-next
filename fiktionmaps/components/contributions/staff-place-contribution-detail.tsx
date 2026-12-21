@@ -9,8 +9,6 @@ import {
   type PlaceContributionFeedItem,
 } from "@/src/contributions/domain/contribution.entity"
 import { publicAssetImageUrl } from "@/lib/asset-images/public-asset-url"
-import { getPlacePhotoContributeContextAction } from "@/src/places/infrastructure/next/place.actions"
-import type { FictionWithMedia } from "@/src/fictions/domain/fiction.entity"
 import type { Place } from "@/src/places/domain/place.entity"
 import { contributionTypeMessageKey } from "@/components/contributions/contribution-type-label"
 import { StaffContributionReviewSection } from "@/components/contributions/staff-contribution-review-section"
@@ -28,14 +26,12 @@ function contributorLabel(c: PlaceContributionFeedItem["contributor"]): string {
 export interface StaffPlaceContributionDetailProps {
   item: PlaceContributionFeedItem
   place: Place | null
-  fiction: FictionWithMedia | null
   contributorContext: ContributorModerationContext | null
 }
 
 export async function StaffPlaceContributionDetail({
   item,
   place,
-  fiction,
   contributorContext,
 }: StaffPlaceContributionDetailProps) {
   const t = await getTranslations("Contributions")
@@ -43,16 +39,15 @@ export async function StaffPlaceContributionDetail({
   const isAddPhoto = isPlaceAddPhotoContribution(item)
   const isLinkRelationship = isLinkPlaceRelationshipContribution(item)
   const proposed = item.proposedPlaceRelationship
-  const photoContext = isAddPhoto ? await getPlacePhotoContributeContextAction(item.entityId) : null
   const placeTitle = place?.name?.trim() || item.placeName?.trim() || t("feedCard_untitledPlace")
-  const avatarSrc = place?.image?.trim() || item.placeAvatarUrl?.trim() || DEFAULT_FICTION_COVER
-  const currentPhotoSrc =
-    isAddPhoto && photoContext?.currentImageUrl?.trim()
-      ? photoContext.currentImageUrl.trim()
-      : avatarSrc
+  const placeImage = place?.image?.trim()
+  const avatarSrc =
+    placeImage && !placeImage.endsWith("/placeholder.svg")
+      ? placeImage
+      : item.placeAvatarUrl?.trim() || DEFAULT_FICTION_COVER
   const proposedLgPath = getPendingPathsForRole(item.pendingImagesByRole, "avatar")?.lg
   const proposedSrc = proposedLgPath ? publicAssetImageUrl(proposedLgPath) : null
-  const fictionTitle = fiction?.title?.trim() || item.fictionTitle?.trim() || "—"
+  const fictionTitle = item.fictionTitle?.trim() || "—"
   const streetViewReference = place?.location.streetViewReference ?? null
 
   return (
@@ -148,7 +143,7 @@ export async function StaffPlaceContributionDetail({
                 {t("addPhotoCurrent")}
               </p>
               <div className="relative aspect-[21/9] w-full overflow-hidden rounded-xl border border-border bg-muted/30">
-                <Image src={currentPhotoSrc} alt={placeTitle} fill className="object-cover" sizes="400px" />
+                <Image src={avatarSrc} alt={placeTitle} fill className="object-cover" sizes="400px" />
               </div>
             </div>
             <div className="space-y-2">
@@ -283,7 +278,7 @@ export async function StaffPlaceContributionDetail({
         ) : null}
         <p className="mt-4">
           <Link
-            href={`/contributions?submitter=${encodeURIComponent(item.userId)}&kind=place`}
+            href={`/contributions-archived?submitter=${encodeURIComponent(item.userId)}&kind=place`}
             className="text-sm font-medium text-primary underline-offset-4 hover:underline"
           >
             {t("contributorOpenContributionsQueue")}

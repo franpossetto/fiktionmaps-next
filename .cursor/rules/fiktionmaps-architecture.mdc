@@ -19,8 +19,9 @@ Referencia completa: `fiktionmaps/docs/reference/architecture.md`.
 - Toda **action** o **query** que lea o escriba datos de negocio debe **invocar un use case**, no el repositorio ni Supabase directamente.
 - **Prohibido** en `infrastructure/next`: llamar **métodos del repositorio** (`repo.getById`, `repo.create`, etc.) o repetir lógica de negocio fuera del use case. La orquestación y el acceso a datos van en el **use case**.
 - **Permitido** en `infrastructure/next`: construir adaptadores de repo **solo para inyectarlos** como deps al use case (composition root en el borde). Ahí no va lógica de negocio, solo cableado.
-- **Prohibido** `supabase.from(...)` en actions/queries para tablas de negocio. **Excepción**: `createClient()` solo para **`auth.getUser()`** / sesión en el borde.
+- **Prohibido** `supabase.from(...)` en actions/queries para tablas de negocio. **Excepción**: `createClient()` solo para **auth / sesión** en el borde.
 - Varios puntos de entrada (p. ej. dos actions) pueden **reutilizar el mismo** use case si es la misma operación de aplicación.
+- **Auth en el borde (listas/filtros):** gate de rol **una vez** en el layout (`getSession` + rol). Lecturas lean bajo ese árbol: sin repetir `getUser` + rol si RLS cubre las filas. **Mutaciones:** siempre `getUser()` + permiso. Detalle: `fiktionmaps/docs/reference/edge-auth-and-list-reads.md` y skill `fiktionmaps-edge-auth-reads`.
 
 ## Use cases
 
