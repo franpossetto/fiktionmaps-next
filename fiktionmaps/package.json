@@ -6,12 +6,14 @@
     "dev": "next dev --webpack",
     "build": "npm run copy:ffmpeg && next build --webpack",
     "start": "next start",
+    "perf": "node scripts/performance/index.mjs",
     "lint": "eslint",
     "lint:dead": "knip",
     "gen:types": "npx supabase gen types typescript --local > supabase/database.types.ts",
     "copy:ffmpeg": "node scripts/copy-ffmpeg-assets.mjs",
     "postinstall": "npm run copy:ffmpeg",
-    "email:dev": "email dev --dir lib/email/templates"
+    "email:dev": "email dev --dir lib/email/templates",
+    "perf:dashboard": "node scripts/performance/dashboard-server.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.102.0",
@@ -58,6 +60,8 @@
     "zod": "^3.24.1"
   },
   "devDependencies": {
+    "@opentelemetry/api": "1.9.1",
+    "@opentelemetry/sdk-trace-base": "2.12.2",
     "@react-email/preview-server": "^5.2.11",
     "@tailwindcss/postcss": "^4",
     "@types/geojson": "^7946.0.16",
@@ -69,6 +73,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.1.6",
     "knip": "^6.24.0",
+    "playwright": "1.65.0",
     "postcss": "^8.5",
     "tailwindcss": "^4",
     "typescript": "^5"

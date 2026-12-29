@@ -1,0 +1,551 @@
+{
+  "phase": "smoke",
+  "path": "/en/contributions?status=pending&kind=place",
+  "started": "2026-12-22T14:40:22.549Z",
+  "revision": "ca3e7eea5055b7d37a7aba4088e19cd275fd1777",
+  "build": "YctPfjY2ddGicsw3seZiN",
+  "backend": "production Supabase",
+  "node": "v22.19.0",
+  "chromium": "158.0.8127.18",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "os": "darwin",
+  "arch": "arm64",
+  "cpu": "Apple M4",
+  "samples": [
+    {
+      "index": 1,
+      "mode": "cold",
+      "lcpMs": 3672,
+      "cls": 0,
+      "usableMs": 3913,
+      "rows": 4,
+      "ttfbMs": 792.7000000001863,
+      "requests": 77,
+      "bytes": 3490527,
+      "pending": 0,
+      "failed": 1,
+      "httpErrors": 1,
+      "issues": [
+        {
+          "type": "Script",
+          "status": 404,
+          "analytics": true
+        },
+        {
+          "type": "Script",
+          "canceled": true,
+          "error": "net::ERR_ABORTED"
+        }
+      ],
+      "renderMs": 2632.971,
+      "authCalls": 4,
+      "authMs": 3376.958,
+      "queryCalls": 9,
+      "queryMs": 9939.557,
+      "dbMs": null,
+      "calls": [
+        {
+          "type": "auth",
+          "endpoint": ".well-known",
+          "source": "document",
+          "status": 200,
+          "ms": 583.3062
+        },
+        {
+          "type": "auth",
+          "endpoint": "user",
+          "source": "action",
+          "status": 200,
+          "ms": 2129.0029
+        },
+        {
+          "type": "auth",
+          "endpoint": "user",
+          "source": "action",
+          "status": 200,
+          "ms": 307.0543
+        },
+        {
+          "type": "auth",
+          "endpoint": "user",
+          "source": "action",
+          "status": 200,
+          "ms": 357.5946
+        },
+        {
+          "type": "rest",
+          "endpoint": "asset_images",
+          "source": "document",
+          "status": 200,
+          "ms": 2145.1079
+        },
+        {
+          "type": "rest",
+          "endpoint": "profiles",
+          "source": "document",
+          "status": 200,
+          "ms": 2151.1313
+        },
+        {
+          "type": "rest",
+          "endpoint": "contributions",
+          "source": "document",
+          "status": 200,
+          "ms": 2176.415
+        },
+        {
+          "type": "rest",
+          "endpoint": "places",
+          "source": "document",
+          "status": 200,
+          "ms": 389.5995
+        },
+        {
+          "type": "rest",
+          "endpoint": "profiles",
+          "source": "action",
+          "status": 200,
+          "ms": 499.7164
+        },
+        {
+          "type": "rest",
+          "endpoint": "asset_images",
+          "source": "action",
+          "status": 200,
+          "ms": 534.6213
+        },
+        {
+          "type": "rest",
+          "endpoint": "profiles",
+          "source": "document",
+          "status": 200,
+          "ms": 631.099
+        },
+        {
+          "type": "rest",
+          "endpoint": "places",
+          "source": "rsc",
+          "status": 200,
+          "ms": 1008.7321
+        },
+        {
+          "type": "rest",
+          "endpoint": "city_checkins",
+          "source": "action",
+          "status": 200,
+          "ms": 403.1345
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "mode": "warm",
+      "lcpMs": 964,
+      "cls": 0,
+      "usableMs": 957,
+      "rows": 4,
+      "ttfbMs": 14.399999999906868,
+      "requests": 83,
+      "bytes": 131509,
+      "pending": 6,
+      "failed": 1,
+      "httpErrors": 1,
+      "issues": [
+        {
+          "type": "Script",
+          "status": 404,
+          "analytics": true
+        },
+        {
+          "type": "Script",
+          "canceled": true,
+          "error": "net::ERR_ABORTED"
+        }
+      ],
+      "renderMs": 693.9516,
+      "authCalls": 3,
+      "authMs": 782.3268,
+      "queryCalls": 7,
+      "queryMs": 2139.6088,
+      "dbMs": null,
+      "calls": [
+        {
+          "type": "auth",
+          "endpoint": "user",
+          "source": "action",
+          "status": 200,
+          "ms": 276.8912
+        },
+        {
+          "type": "auth",
+          "endpoint": "user",
+          "source": "action",
+          "status": 200,
+          "ms": 253.6324
+        },
+        {
+          "type": "auth",
+          "endpoint": "user",
+          "source": "action",
+          "status": 200,
+          "ms": 251.8031
+        },
+        {
+          "type": "rest",
+          "endpoint": "asset_images",
+          "source": "document",
+          "status": 200,
+          "ms": 348.8366
+        },
+        {
+          "type": "rest",
+          "endpoint": "profiles",
+          "source": "document",
+          "status": 200,
+          "ms": 359.6015
+        },
+        {
+          "type": "rest",
+          "endpoint": "contributions",
+          "source": "document",
+          "status": 200,
+          "ms": 431.563
+        },
+        {
+          "type": "rest",
+          "endpoint": "places",
+          "source": "document",
+          "status": 200,
+          "ms": 247.3611
+        },
+        {
+          "type": "rest",
+          "endpoint": "profiles",
+          "source": "action",
+          "status": 200,
+          "ms": 249.2901
+        },
+        {
+          "type": "rest",
+          "endpoint": "asset_images",
+          "source": "action",
+          "status": 200,
+          "ms": 307.3191
+        },
+        {
+          "type": "rest",
+          "endpoint": "city_checkins",
+          "source": "action",
+          "status": 200,
+          "ms": 195.6374
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "mode": "cold",
+      "lcpMs": 648,
+      "cls": 0,
+      "usableMs": 892.2000000001863,
+      "rows": 4,
+      "ttfbMs": 16.40000000037253,
+      "requests": 77,
+      "bytes": 3490505,
+      "pending": 0,
+      "failed": 1,
+      "httpErrors": 1,
+      "issues": [
+        {
+          "type": "Script",
+          "status": 404,
+          "analytics": true
+        },
+        {
+          "type": "Script",
+          "canceled": true,
+          "error": "net::ERR_ABORTED"
+        }
+      ],
+      "renderMs": 486.5738,
+      "authCalls": 3,
+      "authMs": 742.3662,
+      "queryCalls": 7,
+      "queryMs": 1673.2833,
+      "dbMs": null,
+      "calls": [
+        {
+          "type": "auth",
+          "endpoint": "user",
+          "source": "action",
+          "status": 200,
+          "ms": 235.4871
+        },
+        {
+          "type": "auth",
+          "endpoint": "user",
+          "source": "action",
+          "status": 200,
+          "ms": 247.1709
+        },
+        {
+          "type": "auth",
+          "endpoint": "user",
+          "source": "action",
+          "status": 200,
+          "ms": 259.7082
+        },
+        {
+          "type": "rest",
+          "endpoint": "contributions",
+          "source": "document",
+          "status": 200,
+          "ms": 217.4282
+        },
+        {
+          "type": "rest",
+          "endpoint": "profiles",
+          "source": "document",
+          "status": 200,
+          "ms": 229.7105
+        },
+        {
+          "type": "rest",
+          "endpoint": "asset_images",
+          "source": "document",
+          "status": 200,
+          "ms": 234.0394
+        },
+        {
+          "type": "rest",
+          "endpoint": "places",
+          "source": "document",
+          "status": 200,
+          "ms": 257.9913
+        },
+        {
+          "type": "rest",
+          "endpoint": "asset_images",
+          "source": "action",
+          "status": 200,
+          "ms": 257.9216
+        },
+        {
+          "type": "rest",
+          "endpoint": "profiles",
+          "source": "action",
+          "status": 200,
+          "ms": 273.8327
+        },
+        {
+          "type": "rest",
+          "endpoint": "city_checkins",
+          "source": "action",
+          "status": 200,
+          "ms": 202.3595
+        }
+      ]
+    }
+  ],
+  "finished": "2026-12-22T14:40:35.345Z",
+  "summary": {
+    "cold": {
+      "lcpMs": {
+        "n": 2,
+        "p50": 648,
+        "p75": 3672,
+        "p95": 3672
+      },
+      "cls": {
+        "n": 2,
+        "p50": 0,
+        "p75": 0,
+        "p95": 0
+      },
+      "usableMs": {
+        "n": 2,
+        "p50": 892.2000000001863,
+        "p75": 3913,
+        "p95": 3913
+      },
+      "rows": {
+        "n": 2,
+        "p50": 4,
+        "p75": 4,
+        "p95": 4
+      },
+      "ttfbMs": {
+        "n": 2,
+        "p50": 16.40000000037253,
+        "p75": 792.7000000001863,
+        "p95": 792.7000000001863
+      },
+      "requests": {
+        "n": 2,
+        "p50": 77,
+        "p75": 77,
+        "p95": 77
+      },
+      "bytes": {
+        "n": 2,
+        "p50": 3490505,
+        "p75": 3490527,
+        "p95": 3490527
+      },
+      "pending": {
+        "n": 2,
+        "p50": 0,
+        "p75": 0,
+        "p95": 0
+      },
+      "failed": {
+        "n": 2,
+        "p50": 1,
+        "p75": 1,
+        "p95": 1
+      },
+      "httpErrors": {
+        "n": 2,
+        "p50": 1,
+        "p75": 1,
+        "p95": 1
+      },
+      "renderMs": {
+        "n": 2,
+        "p50": 486.5738,
+        "p75": 2632.971,
+        "p95": 2632.971
+      },
+      "authCalls": {
+        "n": 2,
+        "p50": 3,
+        "p75": 4,
+        "p95": 4
+      },
+      "authMs": {
+        "n": 2,
+        "p50": 742.3662,
+        "p75": 3376.958,
+        "p95": 3376.958
+      },
+      "queryCalls": {
+        "n": 2,
+        "p50": 7,
+        "p75": 9,
+        "p95": 9
+      },
+      "queryMs": {
+        "n": 2,
+        "p50": 1673.2833,
+        "p75": 9939.557,
+        "p95": 9939.557
+      },
+      "dbMs": {
+        "n": 0,
+        "p50": null,
+        "p75": null,
+        "p95": null
+      }
+    },
+    "warm": {
+      "lcpMs": {
+        "n": 1,
+        "p50": 964,
+        "p75": 964,
+        "p95": 964
+      },
+      "cls": {
+        "n": 1,
+        "p50": 0,
+        "p75": 0,
+        "p95": 0
+      },
+      "usableMs": {
+        "n": 1,
+        "p50": 957,
+        "p75": 957,
+        "p95": 957
+      },
+      "rows": {
+        "n": 1,
+        "p50": 4,
+        "p75": 4,
+        "p95": 4
+      },
+      "ttfbMs": {
+        "n": 1,
+        "p50": 14.399999999906868,
+        "p75": 14.399999999906868,
+        "p95": 14.399999999906868
+      },
+      "requests": {
+        "n": 1,
+        "p50": 83,
+        "p75": 83,
+        "p95": 83
+      },
+      "bytes": {
+        "n": 1,
+        "p50": 131509,
+        "p75": 131509,
+        "p95": 131509
+      },
+      "pending": {
+        "n": 1,
+        "p50": 6,
+        "p75": 6,
+        "p95": 6
+      },
+      "failed": {
+        "n": 1,
+        "p50": 1,
+        "p75": 1,
+        "p95": 1
+      },
+      "httpErrors": {
+        "n": 1,
+        "p50": 1,
+        "p75": 1,
+        "p95": 1
+      },
+      "renderMs": {
+        "n": 1,
+        "p50": 693.9516,
+        "p75": 693.9516,
+        "p95": 693.9516
+      },
+      "authCalls": {
+        "n": 1,
+        "p50": 3,
+        "p75": 3,
+        "p95": 3
+      },
+      "authMs": {
+        "n": 1,
+        "p50": 782.3268,
+        "p75": 782.3268,
+        "p95": 782.3268
+      },
+      "queryCalls": {
+        "n": 1,
+        "p50": 7,
+        "p75": 7,
+        "p95": 7
+      },
+      "queryMs": {
+        "n": 1,
+        "p50": 2139.6088,
+        "p75": 2139.6088,
+        "p95": 2139.6088
+      },
+      "dbMs": {
+        "n": 0,
+        "p50": null,
+        "p75": null,
+        "p95": null
+      }
+    }
+  }
+}

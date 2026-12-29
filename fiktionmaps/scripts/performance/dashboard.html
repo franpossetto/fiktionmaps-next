@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FiktionMaps · Performance</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f2;color:#172321;font:14px system-ui,sans-serif}main{max-width:1200px;margin:auto;padding:36px 22px}h1{font-size:32px;letter-spacing:-1px;margin:8px 0}h2{font-size:18px}p,.muted{color:#61726b}small{color:#557168}.controls,.cards{display:flex;gap:12px;flex-wrap:wrap;margin:20px 0}label{display:grid;gap:5px;color:#557168;font-size:12px}select,button{padding:9px;border:1px solid #cad8d0;border-radius:8px;background:white;color:inherit;font:inherit;max-width:100%}button{cursor:pointer;align-self:end}.card,section{border:1px solid #dce4df;background:white;border-radius:12px;padding:16px}.card{flex:1;min-width:145px}.value{font-size:25px;font-weight:700;margin:6px 0}.good{color:#287158}.bad{color:#a24c32}section{margin-top:14px;overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap}td,th{text-align:left;padding:10px;border-bottom:1px solid #e5ebe6}th{color:#61726b;font-size:12px}details{margin-top:16px}#status{min-height:20px} @media(max-width:600px){main{padding:18px 12px}}
+</style>
+</head>
+<body><main>
+<small>FIKTIONMAPS · LABORATORIO</small><h1>Performance</h1>
+<p>Resultados locales de corridas completas. Las metas son propuestas para la cola de contribuciones.</p>
+<div class="controls">
+<label>Ruta<select id="route"></select></label>
+<label>Corrida actual<select id="current"></select></label>
+<label>Baseline<select id="baseline"></select></label>
+<label>Modo<select id="mode"><option value="cold">Frío</option><option value="warm">Cálido</option></select></label>
+<button id="reload">Actualizar</button>
+</div>
+<p id="status" role="status"></p>
+<div class="cards" id="cards"></div>
+<section><h2>Métricas y metas</h2><p>Variación respecto al baseline. Un valor negativo indica reducción.</p>
+<table><thead><tr><th>Métrica</th><th>p50</th><th>p75</th><th>p95</th><th>Meta</th><th>Estado</th><th>Variación</th></tr></thead><tbody id="metrics"></tbody></table></section>
+<section><h2>Detalle de cargas</h2><details><summary>Ver muestras individuales</summary>
+<table><thead><tr><th>#</th><th>Útil</th><th>LCP</th><th>Render</th><th>Auth</th><th>REST</th><th>Bytes</th></tr></thead><tbody id="samples"></tbody></table></details></section>
+<p class="muted">REST y Auth suman llamadas que pueden solaparse. El laboratorio no mide el CDN ni la experiencia real de usuarios.</p>
+<script type="module" src="/dashboard.js"></script>
+</main></body></html>

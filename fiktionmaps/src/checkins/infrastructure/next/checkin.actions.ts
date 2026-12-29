@@ -2,6 +2,7 @@
 
 import { cache } from "react"
 import { getSessionUserId } from "@/lib/auth/auth.service"
+import { createClient } from "@/lib/supabase/server"
 import { checkinsSupabaseAdapter } from "@/src/checkins/infrastructure/supabase/checkin.repository.impl"
 import { checkinCityUseCase } from "@/src/checkins/application/checkin-city.usecase"
 import { checkinPlaceUseCase } from "@/src/checkins/application/checkin-place.usecase"
@@ -46,9 +47,15 @@ async function fetchUserCityCheckinsAction(): Promise<CheckinResult<CityCheckin[
 export const getUserCityCheckinsAction = cache(fetchUserCityCheckinsAction)
 
 async function fetchLastCityCheckinAction(): Promise<CheckinResult<CityCheckin | null>> {
-  const userId = await getSessionUserId()
-  if (!userId) return { data: null, error: "Unauthorized" }
+  // Read-only, with a verified JWT and an RLS-scoped query. Avoid a separate
+  // Auth user lookup for this deferred UI hint. Writes still validate getUser().
   try {
+    const supabase = await createClient()
+    const { data, error } = await supabase.auth.getClaims()
+    const userId = data?.claims?.sub
+    if (error || typeof userId !== "string" || !userId) {
+      return { data: null, error: "Unauthorized" }
+    }
     const last = await getLastCityCheckinUseCase(userId, checkinsSupabaseAdapter)
     return { data: last, error: null }
   } catch (e) {

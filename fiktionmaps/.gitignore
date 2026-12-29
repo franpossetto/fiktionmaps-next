@@ -52,3 +52,6 @@ next-env.d.ts
 
 # supabase CLI temp
 supabase/.temp/
+
+# Keep repeat benchmark runs local
+/performance-results/run-*/
