@@ -29,8 +29,11 @@ before(async () => {
           contents: `
             export const getSessionBootstrapAction = () =>
               new Promise((resolve, reject) => window.pending.push({ resolve, reject }))
-            export const signInAction = null, signUpAction = null, signOutAction = null
-            export const getCurrentUserProfileAction = null, completeOnboardingAction = null
+            export const signInAction = async email => email === "invalid@example.test"
+              ? { data: null, error: "Invalid credentials", profile: null }
+              : { data: { id: "member", email }, error: null, profile: { role: "user", onboardingCompleted: true } }
+            export const signUpAction = null, signOutAction = null
+            export const completeOnboardingAction = null
           `,
         }))
       },
@@ -44,7 +47,8 @@ before(async () => {
         import { AuthProvider, useAuth } from "./context/auth-context"
         window.pending = []
         function Probe() {
-          const { isAuthReady, user, isStaffModerator } = useAuth()
+          const { isAuthReady, user, isStaffModerator, login } = useAuth()
+          window.login = login
           return <output>{isAuthReady ? (user?.id ?? "guest") : "pending"}:{String(isStaffModerator)}</output>
         }
         const root = createRoot(document.getElementById("root"))
@@ -115,3 +119,24 @@ test("a remount never shares the previous session's promise", async t => {
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
   await expectState(page, "second:true", 2)
 })
+
+for (const valid of [true, false]) {
+  test(`a pending bootstrap cannot replace a ${valid ? "successful" : "failed"} login`, async t => {
+    const page = await start(t)
+    const error = await page.evaluate(async email => {
+      try {
+        await window.login(email, "fixture-password")
+        return null
+      } catch (err) {
+        return err.message
+      }
+    }, valid ? "member@example.test" : "invalid@example.test")
+    assert.equal(error, valid ? null : "Invalid credentials")
+    const expected = valid ? "member:false" : "guest:false"
+    await expectState(page, expected)
+    // Even if the cookie snapshot is identical, the old result must be discarded.
+    await resolve(page, 0, "stale-moderator")
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+    await expectState(page, expected)
+  })
+}
