@@ -21,10 +21,16 @@ const sessions = users.map((name, i) => {
 })
 
 let calls = []
+let failLogout = false
 createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost")
   const path = url.pathname.split("/").at(-1)
   res.setHeader("Content-Type", "application/json")
+  if (path === "fail-logout") {
+    failLogout = true
+    res.end("{}")
+    return
+  }
   if (path === "calls") {
     res.end(JSON.stringify(calls))
     calls = []
@@ -37,12 +43,19 @@ createServer(async (req, res) => {
   calls.push(path === "profiles" ? "profiles:" + select : path)
   await delay(12)
   let data = []
-  if (path === "token") {
+  if (path === "logout" && failLogout) {
+    failLogout = false
+    res.statusCode = 400
+    data = { message: "Logout failed" }
+  } else if (path === "token") {
     let body = ""
     for await (const part of req) body += part
-    const { email, password } = JSON.parse(body)
-    const match = sessions.find(s => s.user.email === email)
-    if (match && password === "fixture-password" && url.searchParams.get("grant_type") === "password") {
+    const { email, password, refresh_token } = JSON.parse(body)
+    const grant = url.searchParams.get("grant_type")
+    const match = grant === "refresh_token"
+      ? sessions.find(s => s.refresh_token === refresh_token)
+      : sessions.find(s => s.user.email === email)
+    if (match && (grant === "refresh_token" || (password === "fixture-password" && grant === "password"))) {
       data = match
     } else {
       res.statusCode = 400

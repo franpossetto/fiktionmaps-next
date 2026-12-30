@@ -38,4 +38,12 @@ node_modules/.bin/next start -H 127.0.0.1 -p 47632 >server.log 2>&1 &
 server=$!
 sleep 1
 kill -0 "$server"
+if [ "${1:-}" = "--refresh" ]; then
+  node "$root/scripts/auth/refresh.mjs"
+  exit
+fi
+if [ "${1:-}" = "--logout" ]; then
+  node "$root/scripts/auth/logout.mjs"
+  exit
+fi
 node "$root/scripts/auth/login.mjs" "$@" || { tail -30 server.log; exit 1; }

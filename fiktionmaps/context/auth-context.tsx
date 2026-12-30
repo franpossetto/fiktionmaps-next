@@ -64,7 +64,7 @@ interface AuthContextType {
   preferences: UserPreferences | null
   login: (email: string, password: string) => Promise<void>
   signup: (email: string, password: string, name: string) => Promise<void>
-  logout: () => void
+  logout: () => Promise<void>
   completeOnboarding: (prefs: UserPreferences) => Promise<void>
   /** Keep session preferences in sync after profile photo upload. */
   setAvatarPreference: (avatarUrl: string) => void
@@ -186,14 +186,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const logout = useCallback(async () => {
-    await signOutAction()
-    setUser(null)
-    setIsAdmin(false)
-    setIsStaffModerator(false)
-    setIsContributor(false)
-    setNeedsOnboarding(false)
-    setPreferences(null)
-    window.location.href = "/login"
+    setIsLoading(true)
+    try {
+      const result = await signOutAction()
+      if (result.error) throw new Error(result.error)
+      setUser(null)
+      setIsAdmin(false)
+      setIsStaffModerator(false)
+      setIsContributor(false)
+      setNeedsOnboarding(false)
+      setPreferences(null)
+      window.location.href = "/login"
+    } finally {
+      setIsLoading(false)
+    }
   }, [])
 
   const completeOnboarding = useCallback(async (prefs: UserPreferences) => {

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react"
 import { useTranslations } from "next-intl"
+import { toast } from "@/hooks/use-toast"
 import { useAuth } from "@/context/auth-context"
 import { UserAvatar } from "@/components/ui/user-avatar"
 import {
@@ -19,8 +20,9 @@ import { isHuntAvailableAction } from "@/src/hunts/infrastructure/next/hunt.acti
 
 export function UserMenu() {
   const t = useTranslations("Nav")
+  const tCommon = useTranslations("Common")
   const tHuntType = useTranslations("Contribute.hub.types.hunt_place")
-  const { user, isAdmin, isStaffModerator, isContributor, logout } = useAuth()
+  const { user, isAdmin, isStaffModerator, isContributor, isLoading, logout } = useAuth()
   const [authOpen, setAuthOpen] = useState(false)
   const [huntAvailable, setHuntAvailable] = useState(false)
   const [huntChecked, setHuntChecked] = useState(false)
@@ -159,7 +161,9 @@ export function UserMenu() {
 
         <DropdownMenuSeparator />
 
-        <DropdownMenuItem onClick={logout} className="text-foreground focus:bg-accent focus:text-accent-foreground">
+        <DropdownMenuItem disabled={isLoading} onClick={() => {
+          void logout().catch(() => toast({ title: tCommon("error"), variant: "destructive" }))
+        }} className="text-foreground focus:bg-accent focus:text-accent-foreground">
           <LogOut className="mr-2 h-4 w-4" />
           {t("signOut")}
         </DropdownMenuItem>

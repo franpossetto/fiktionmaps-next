@@ -4,14 +4,14 @@
 
 The implementation baseline is `c476ac1`. Local branch `backup/auth-review-2026-12-29` preserves the earlier broad intervention at `e7967e4`. Inspect individual changes with `git diff c476ac1 e7967e4 -- <path>`. Keep this backup separate from the delivery branch. The old report and test scripts are available in that commit under `fiktionmaps/docs/reference/auth-audit.md` and `fiktionmaps/scripts/auth/`. Their results describe that experiment only.
 
-Work starts on `feature/auth-session-bootstrap`. The next step is the [bootstrap baseline](auth-01-session-bootstrap.md). No application changes have been accepted from the backup.
+Work starts on `feature/auth-session-bootstrap`. The bootstrap implementation is in `3c39a8b`. See the [login measurements](../reference/password-login.md) before moving to logout. No application changes have been accepted from the backup.
 
 ## Sequence
 
 | Order | One operation per review | Evidence needed | Status |
 |---|---|---|---|
-| 1 | [Restore session on public page load](auth-01-session-bootstrap.md) | Browser requests, identity, access, ready state | Ready to measure |
-| 2 | [Password login](auth-02-login.md) | Submit to destination, cookie and profile access | Queued |
+| 1 | [Restore session on public page load](auth-01-session-bootstrap.md) | Browser requests, identity, access, ready state | Implemented in `3c39a8b` |
+| 2 | [Password login](auth-02-login.md) | Submit to destination, cookie and profile access | Functional checks passed, latency target open |
 | 3 | Logout | Same browser before and after, failed sign-out, history navigation | Queued |
 | 4 | Refresh on protected navigation | Valid, renewable, expired and rejected sessions, redirects and cookie chunks | Queued |
 | 5 | Settings page | One render, verified identity and private profile | Queued |

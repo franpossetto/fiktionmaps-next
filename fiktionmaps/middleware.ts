@@ -87,12 +87,15 @@ async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | "tim
   }
 }
 
-function redirectToLogin(request: NextRequest, pathname: string): NextResponse {
+function redirectToLogin(request: NextRequest, pathname: string, sessionResponse?: NextResponse): NextResponse {
   const loginUrl = request.nextUrl.clone()
   const locale = getLocaleFromPathname(pathname)
   loginUrl.pathname = `/${locale}/login`
   loginUrl.searchParams.set("redirectTo", pathname)
-  return NextResponse.redirect(loginUrl)
+  const redirect = NextResponse.redirect(loginUrl)
+  // Propagate session cleanup performed by Supabase even on a redirect.
+  sessionResponse?.cookies.getAll().forEach(cookie => redirect.cookies.set(cookie))
+  return redirect
 }
 
 export async function middleware(request: NextRequest) {
@@ -145,6 +148,12 @@ export async function middleware(request: NextRequest) {
           cookiesToSet.forEach(({ name, value, options }) =>
             response.cookies.set(name, value, options)
           )
+          // next-intl already built its request override headers. Forward the
+          // refreshed cookies to the RSC render in this same navigation.
+          const overrides = response.headers.get("x-middleware-override-headers")?.split(",") ?? []
+          if (!overrides.includes("cookie")) overrides.push("cookie")
+          response.headers.set("x-middleware-override-headers", overrides.join(","))
+          response.headers.set("x-middleware-request-cookie", request.headers.get("cookie") ?? "")
         },
       },
     })
@@ -155,7 +164,7 @@ export async function middleware(request: NextRequest) {
     if (claimsResult === "timeout") {
       // Protected: fail-closed. Public with cookies: fail-open so the page still loads.
       if (protectedPath) {
-        return redirectToLogin(request, pathname)
+        return redirectToLogin(request, pathname, response)
       }
       return response
     }
@@ -164,7 +173,7 @@ export async function middleware(request: NextRequest) {
   }
 
   if (protectedPath && !authenticated) {
-    return redirectToLogin(request, pathname)
+    return redirectToLogin(request, pathname, response)
   }
 
   return response
