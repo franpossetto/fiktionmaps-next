@@ -23,8 +23,8 @@ import { CacheConfig } from "@/src/shared/infrastructure/next/cache.config"
 const usersRepo = createUsersSupabaseAdapter(createClient)
 const anonUsersRepo = createUsersSupabaseAdapter(() => Promise.resolve(createAnonymousClient()))
 
-/** Only pass the ID verified by the bootstrap action in this request. */
-export async function getSessionBootstrapProfile(
+/** Only pass an ID verified by Auth in this request. */
+export async function getSessionAccessForVerifiedUser(
   verifiedUserId: string
 ): Promise<SessionAccess | null> {
   return getSessionAccessUseCase(verifiedUserId, usersRepo)

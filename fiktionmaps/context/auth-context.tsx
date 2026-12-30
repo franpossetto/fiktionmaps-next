@@ -1,6 +1,6 @@
 "use client"
 
-import React, { createContext, useContext, useState, useCallback, useEffect } from "react"
+import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from "react"
 import { isChunkLike } from "@supabase/ssr"
 import {
   signInAction,
@@ -8,10 +8,9 @@ import {
   signOutAction,
   getSessionBootstrapAction,
 } from "@/lib/actions/auth/auth.actions"
-import {
-  getCurrentUserProfileAction,
-  completeOnboardingAction,
-} from "@/src/users/infrastructure/next/user.actions"
+import { completeOnboardingAction } from "@/src/users/infrastructure/next/user.actions"
+import type { AuthUser } from "@/lib/auth/auth.types"
+import type { SessionAccess } from "@/src/users/domain/user.views"
 import { isStaffUserRole, isContributorUserRole } from "@/src/users/domain/user.roles"
 
 const SESSION_BOOTSTRAP_TIMEOUT_MS = 10_000
@@ -101,6 +100,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [needsOnboarding, setNeedsOnboarding] = useState(false)
   const [preferences, setPreferences] = useState<UserPreferences | null>(null)
 
+  const finishBootstrap = useRef<(() => void) | null>(null)
+
+  const applySession = useCallback((identity: AuthUser, profile: SessionAccess | null) => {
+    setUser(authUserToUser(identity))
+    setNeedsOnboarding(!profile?.onboardingCompleted)
+    setIsAdmin(profile?.role === "admin")
+    setIsStaffModerator(profile ? isStaffUserRole(profile.role) : false)
+    setIsContributor(profile ? isContributorUserRole(profile.role) : false)
+  }, [])
+
   useEffect(() => {
     let session = readSessionCookies()
     if (session === "") {
@@ -109,10 +118,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     let active = true
+    finishBootstrap.current = finish
     const timer = window.setTimeout(finish, SESSION_BOOTSTRAP_TIMEOUT_MS)
 
     function cancel() {
       active = false
+      finishBootstrap.current = null
       session = null
       window.clearTimeout(timer)
     }
@@ -134,22 +145,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       if (!active || session !== readSessionCookies()) return
 
-      if (bootstrap.user) {
-        setUser(authUserToUser(bootstrap.user))
-        const profile = bootstrap.profile
-        setNeedsOnboarding(profile ? !profile.onboardingCompleted : true)
-        const admin = profile?.role === "admin"
-        setIsAdmin(Boolean(admin))
-        setIsStaffModerator(profile ? isStaffUserRole(profile.role) : false)
-        setIsContributor(profile ? isContributorUserRole(profile.role) : false)
-        if (process.env.NODE_ENV === "development") {
-          console.info("[auth] profile role → isAdmin", profile?.role, admin)
-        }
-      } else {
-        setIsAdmin(false)
-        setIsStaffModerator(false)
-        setIsContributor(false)
-      }
+      if (bootstrap.user) applySession(bootstrap.user, bootstrap.profile)
     }
 
     // Strict Mode cleans up its first effect before this microtask runs.
@@ -157,31 +153,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       void init().finally(finish)
     })
     return cancel
-  }, [])
+  }, [applySession])
 
   const login = useCallback(async (email: string, password: string) => {
+    // A pending bootstrap belongs to the session before this attempt.
+    finishBootstrap.current?.()
     setIsLoading(true)
     try {
       const result = await signInAction(email, password)
       if (result.error) throw new Error(result.error)
-      if (result.data) {
-        setUser(authUserToUser(result.data))
-        const profileResult = await getCurrentUserProfileAction()
-        setNeedsOnboarding(profileResult.data ? !profileResult.data.onboardingCompleted : true)
-        const admin = profileResult.data?.role === "admin"
-        setIsAdmin(admin)
-        const staff = profileResult.data ? isStaffUserRole(profileResult.data.role) : false
-        setIsStaffModerator(staff)
-        const contributor = profileResult.data ? isContributorUserRole(profileResult.data.role) : false
-        setIsContributor(contributor)
-        if (process.env.NODE_ENV === "development") {
-          console.info("[auth] profile role → isAdmin", profileResult.data?.role, admin)
-        }
-      }
+      if (result.data) applySession(result.data, result.profile)
     } finally {
       setIsLoading(false)
     }
-  }, [])
+  }, [applySession])
 
   const signup = useCallback(async (email: string, password: string, name: string) => {
     setIsLoading(true)

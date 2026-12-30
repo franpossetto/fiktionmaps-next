@@ -6,10 +6,15 @@ import type { AuthUser } from "@/lib/auth/auth.types"
 import { getSiteUrl } from "@/lib/site"
 import { routing } from "@/i18n/routing"
 import type { SessionAccess } from "@/src/users/domain/user.views"
-import { getSessionBootstrapProfile } from "@/src/users/infrastructure/next/user.queries"
+import { getSessionAccessForVerifiedUser } from "@/src/users/infrastructure/next/user.queries"
 
 export async function signInAction(email: string, password: string) {
-  return auth.signIn({ email, password })
+  const result = await auth.signIn({ email, password })
+  if (!result.data || result.error) return { ...result, profile: null }
+
+  // Auth already verified this ID and wrote the new session cookies.
+  const profile = await getSessionAccessForVerifiedUser(result.data.id).catch(() => null)
+  return { ...result, profile }
 }
 
 export async function signUpAction(
@@ -41,7 +46,7 @@ export async function getSessionBootstrapAction(): Promise<{
 
   const user = authResult.data
   try {
-    const profile = await getSessionBootstrapProfile(user.id)
+    const profile = await getSessionAccessForVerifiedUser(user.id)
     return { user, profile, error: null }
   } catch (e) {
     return {
