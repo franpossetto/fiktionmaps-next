@@ -1,6 +1,7 @@
 "use client"
 
 import React, { createContext, useContext, useState, useCallback, useEffect } from "react"
+import { isChunkLike } from "@supabase/ssr"
 import {
   signInAction,
   signUpAction,
@@ -10,25 +11,30 @@ import {
 import {
   getCurrentUserProfileAction,
   completeOnboardingAction,
-  type ProfileWithOnboarding,
 } from "@/src/users/infrastructure/next/user.actions"
-import type { AuthUser } from "@/lib/auth/auth.types"
 import { isStaffUserRole, isContributorUserRole } from "@/src/users/domain/user.roles"
 
-/** Module-level dedupe so React Strict Mode remount doesn't double-fetch session. */
-let sessionBootstrapInflight: Promise<{
-  user: AuthUser | null
-  profile: ProfileWithOnboarding | null
-  error: string | null
-}> | null = null
+const SESSION_BOOTSTRAP_TIMEOUT_MS = 10_000
 
-function loadSessionBootstrap() {
-  if (!sessionBootstrapInflight) {
-    sessionBootstrapInflight = getSessionBootstrapAction().finally(() => {
-      sessionBootstrapInflight = null
-    })
+/** UI freshness check only. Keep this snapshot local to the pending request. */
+function readSessionCookies(): string | null {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
+  if (!url) return null
+
+  try {
+    const project = new URL(url).hostname.split(".")[0]
+    if (!project) return null
+    const key = `sb-${project}-auth-token`
+    return document.cookie
+      .split(";")
+      .map((cookie) => cookie.trim())
+      .filter((cookie) => isChunkLike(cookie.split("=", 1)[0], key))
+      .sort()
+      .join(";")
+  } catch {
+    // Unknown cookie state: keep the server check instead of assuming anonymous.
+    return null
   }
-  return sessionBootstrapInflight
 }
 
 export interface User {
@@ -96,10 +102,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [preferences, setPreferences] = useState<UserPreferences | null>(null)
 
   useEffect(() => {
-    let cancelled = false
+    let session = readSessionCookies()
+    if (session === "") {
+      setIsAuthReady(true)
+      return
+    }
+
+    let active = true
+    const timer = window.setTimeout(finish, SESSION_BOOTSTRAP_TIMEOUT_MS)
+
+    function cancel() {
+      active = false
+      session = null
+      window.clearTimeout(timer)
+    }
+
+    function finish() {
+      if (!active) return
+      cancel()
+      setIsAuthReady(true)
+    }
+
     async function init() {
-      const bootstrap = await loadSessionBootstrap()
-      if (cancelled) return
+      if (!active) return
+      let bootstrap
+      try {
+        bootstrap = await getSessionBootstrapAction()
+      } catch {
+        // A transport failure must leave the initial guest state usable.
+        return
+      }
+      if (!active || session !== readSessionCookies()) return
+
       if (bootstrap.user) {
         setUser(authUserToUser(bootstrap.user))
         const profile = bootstrap.profile
@@ -116,12 +150,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setIsStaffModerator(false)
         setIsContributor(false)
       }
-      setIsAuthReady(true)
     }
-    init()
-    return () => {
-      cancelled = true
-    }
+
+    // Strict Mode cleans up its first effect before this microtask runs.
+    queueMicrotask(() => {
+      void init().finally(finish)
+    })
+    return cancel
   }, [])
 
   const login = useCallback(async (email: string, password: string) => {

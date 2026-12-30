@@ -5,10 +5,8 @@ import * as auth from "@/lib/auth/auth.service"
 import type { AuthUser } from "@/lib/auth/auth.types"
 import { getSiteUrl } from "@/lib/site"
 import { routing } from "@/i18n/routing"
-import {
-  getCurrentUserProfileAction,
-  type ProfileWithOnboarding,
-} from "@/src/users/infrastructure/next/user.actions"
+import type { SessionAccess } from "@/src/users/domain/user.views"
+import { getSessionBootstrapProfile } from "@/src/users/infrastructure/next/user.queries"
 
 export async function signInAction(email: string, password: string) {
   return auth.signIn({ email, password })
@@ -30,21 +28,27 @@ export async function getAuthenticatedUserAction(): Promise<{ data: AuthUser | n
   return auth.getAuthenticatedUser()
 }
 
-/** One round-trip for AuthProvider boot (user + profile). */
+/** One round-trip for AuthProvider boot (user + session access). */
 export async function getSessionBootstrapAction(): Promise<{
   user: AuthUser | null
-  profile: ProfileWithOnboarding | null
+  profile: SessionAccess | null
   error: string | null
 }> {
   const authResult = await auth.getAuthenticatedUser()
   if (!authResult.data) {
     return { user: null, profile: null, error: authResult.error }
   }
-  const profileResult = await getCurrentUserProfileAction()
-  return {
-    user: authResult.data,
-    profile: profileResult.data,
-    error: profileResult.error,
+
+  const user = authResult.data
+  try {
+    const profile = await getSessionBootstrapProfile(user.id)
+    return { user, profile, error: null }
+  } catch (e) {
+    return {
+      user,
+      profile: null,
+      error: e instanceof Error ? e.message : "Failed to load profile",
+    }
   }
 }
 

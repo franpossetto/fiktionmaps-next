@@ -1,3 +1,10 @@
+import type { UserRole } from "./user.dtos"
+
+export interface SessionAccess {
+  role: UserRole
+  onboardingCompleted: boolean
+}
+
 /** UI / legacy API view types (profile with check-ins, contributions, etc.) */
 
 export type Interest =

@@ -3,6 +3,7 @@ import { unstable_cache } from "next/cache"
 import { createAnonymousClient, createClient } from "@/lib/supabase/server"
 import { getAuthenticatedUser, getSessionUserId } from "@/lib/auth/auth.service"
 import { createUsersSupabaseAdapter } from "@/src/users/infrastructure/supabase/user.repository.impl"
+import { getSessionAccessUseCase } from "@/src/users/application/get-session-access.usecase"
 import { getProfileUseCase } from "@/src/users/application/get-profile.usecase"
 import { getProfileByUsernameUseCase } from "@/src/users/application/get-profile-by-username.usecase"
 import { getProfilesPageUseCase } from "@/src/users/application/get-profiles-page.usecase"
@@ -10,7 +11,7 @@ import { isUserAdminUseCase } from "@/src/users/application/is-user-admin.usecas
 import { isUserStaffUseCase } from "@/src/users/application/is-user-staff.usecase"
 import { isUserContributorUseCase } from "@/src/users/application/is-user-contributor.usecase"
 import type { Profile } from "@/src/users/domain/user.entity"
-import type { ProfilesPage } from "@/src/users/domain/user.views"
+import type { ProfilesPage, SessionAccess } from "@/src/users/domain/user.views"
 import {
   mapProfileToUserProfile,
   type ProfileWithOnboarding,
@@ -21,6 +22,13 @@ import { CacheConfig } from "@/src/shared/infrastructure/next/cache.config"
 
 const usersRepo = createUsersSupabaseAdapter(createClient)
 const anonUsersRepo = createUsersSupabaseAdapter(() => Promise.resolve(createAnonymousClient()))
+
+/** Only pass the ID verified by the bootstrap action in this request. */
+export async function getSessionBootstrapProfile(
+  verifiedUserId: string
+): Promise<SessionAccess | null> {
+  return getSessionAccessUseCase(verifiedUserId, usersRepo)
+}
 
 export type SessionAccount = {
   email: string | null

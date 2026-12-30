@@ -4,7 +4,7 @@ import type { Database, Tables } from "@/supabase/database.types"
 import type { Profile } from "@/src/users/domain/user.entity"
 import type { UsersRepositoryPort } from "@/src/users/domain/user.repository"
 import type { UpdateProfileData } from "@/src/users/domain/user.dtos"
-import type { ProfilesPage } from "@/src/users/domain/user.views"
+import type { ProfilesPage, SessionAccess } from "@/src/users/domain/user.views"
 import { parseProfileRole, type UserRole } from "@/src/users/domain/user.dtos"
 import { normalizeImageFocus } from "@/lib/asset-images/image-focus"
 
@@ -57,6 +57,21 @@ export function createUsersSupabaseAdapter(
   getSupabase: () => Promise<SupabaseClient<Database>>
 ): UsersRepositoryPort {
   return {
+    getSessionAccess: cache(async (userId: string): Promise<SessionAccess | null> => {
+      const supabase = await getSupabase()
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("role, onboarding_completed")
+        .eq("id", userId)
+        .single()
+
+      if (error || !data) return null
+      return {
+        role: parseProfileRole(data.role),
+        onboardingCompleted: data.onboarding_completed,
+      }
+    }),
+
     getProfile: cache(async (userId: string): Promise<Profile | null> => {
       const supabase = await getSupabase()
       // `asset_images` is polymorphic (no FK to embed), so both reads are issued in parallel.
