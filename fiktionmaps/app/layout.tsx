@@ -2,6 +2,7 @@ import React from "react"
 import type { Metadata, Viewport } from "next"
 import { Plus_Jakarta_Sans, Source_Serif_4, Space_Grotesk } from "next/font/google"
 import { Analytics } from "@vercel/analytics/next"
+import { SpeedInsights } from "@vercel/speed-insights/next"
 import { getSiteUrl } from "@/lib/site"
 
 import "./globals.css"
@@ -103,6 +104,7 @@ export default function RootLayout({
       >
         {children}
         <Analytics />
+        <SpeedInsights />
       </body>
     </html>
   )
